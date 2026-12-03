@@ -21,7 +21,8 @@
     "./constants": "./src/constants/index.ts",
     "./constants/locale": "./src/constants/locale.ts",
     "./otel": "./src/otel.ts",
-    "./sentry": "./src/sentry.ts"
+    "./sentry": "./src/sentry.ts",
+    "./url-redaction": "./src/url-redaction.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

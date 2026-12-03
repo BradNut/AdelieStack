@@ -9,7 +9,6 @@ import {
   StatusCodes,
 } from '@adelie/shared';
 import { Hono } from 'hono';
-import { TrieRouter } from 'hono/router/trie-router';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminExampleController } from '#lib/server/api/admin/admin-example.controller';
@@ -19,7 +18,6 @@ import type { AuthService } from '#lib/server/api/auth/auth.service';
 import { RolesService } from '#lib/server/api/auth/roles';
 import type { ConfigService } from '#lib/server/api/common/configs/config.service';
 import { TEST_SIGNING_SECRET, validEnvs } from '#lib/server/api/common/configs/tests/env-fixtures';
-import { requestLogger } from '#lib/server/api/common/middleware/request-logger.middleware';
 import type { LoggerService } from '#lib/server/api/common/services/logger.service';
 import { buildAuthSession, buildAuthUser } from '#lib/server/api/common/testing/factories';
 import { MISSING_CLIENT_ADDRESS_WARNING_INTERVAL_MS } from '#lib/server/api/common/utils/client-address-warning';
@@ -134,82 +132,34 @@ describe('request logging', () => {
     expect(entries()[0].msg).toBe('Request completed');
   });
 
-  it('keeps a password-reset token out of the logged path', async () => {
-    const { log, output, entries } = captureLog();
-
-    await buildApp({}, log).request('/api/auth/reset-password/reset-token-secret?callbackURL=/reset');
-
-    expect(output()).not.toContain('reset-token-secret');
-    expect(entries()[0].req).toEqual({ method: 'GET', url: '/api/auth/reset-password/[REDACTED]' });
-  });
-
+  // The redaction's edge cases live with the shared `redactedUrl` suite; these show the logger applies it.
   it.each([
-    ['extra segments after the token', '/api/auth/reset-password/reset-token-secret/extra', '/api/auth/reset-password/[REDACTED]'],
-    ['a different letter case', '/api/auth/RESET-PASSWORD/reset-token-secret', '/api/auth/RESET-PASSWORD/[REDACTED]'],
-    ['a doubled slash', '/api/auth//reset-password//reset-token-secret', '/api/auth//reset-password//[REDACTED]'],
-    ['a percent-encoded route name', '/api/auth/reset%2Dpassword/reset-token-secret', '/api/auth/reset-password/[REDACTED]'],
-    ['an encoded slash', '/api/auth/reset-password%2Freset-token-secret', '/api/auth/reset-password/[REDACTED]'],
-    ['a lower-case encoded slash', '/api/auth/reset-password%2freset-token-secret', '/api/auth/reset-password/[REDACTED]'],
-    ['a double-encoded route name', '/api/auth/reset%252Dpassword/reset-token-secret', '/api/auth/reset-password/[REDACTED]'],
-    ['a triple-encoded slash', '/api/auth/reset-password%25252Freset-token-secret', '/api/auth/reset-password/[REDACTED]'],
-    ['encoded hex digits in an escape', '/api/auth/reset%%32%44password/reset-token-secret', '/api/auth/reset-password/[REDACTED]'],
-    ['an encoded query separator', '/api/auth/reset-password%3Ftoken=reset-token-secret', '/api/auth/reset-password?[REDACTED]'],
-    ['an encoded backslash', '/api/auth/reset-password%5Creset-token-secret', '/api/auth/reset-password\\[REDACTED]'],
-    ['encoding nested past any real client', `/api/auth/reset%${'25'.repeat(12)}2Dpassword/reset-token-secret`, '[REDACTED]'],
-  ])('redacts a reset token with %s', async (_case, path, logged) => {
-    const { log, output, entries } = captureLog();
-
-    await buildApp({}, log).request(path);
-
-    expect(output()).not.toContain('reset-token-secret');
-    expect(entries()[0].req.url).toBe(logged);
-  });
-
-  it.each([
-    ['a trailing line feed', '/api/auth/reset-password/reset-token-secret%0A', '/api/auth/reset-password/[REDACTED]'],
-    ['an interior line feed', '/api/auth/reset-password/reset-token%0Asecret', '/api/auth/reset-password/[REDACTED]'],
-    ['a trailing CRLF', '/api/auth/reset-password/reset-token-secret%0D%0A', '/api/auth/reset-password/[REDACTED]'],
-    ['a trailing paragraph separator', '/api/auth/reset-password/reset-token-secret%E2%80%A9', '/api/auth/reset-password/[REDACTED]'],
-    ['a leading line separator', '/api/auth/reset-password/%E2%80%A8reset-token-secret', '/api/auth/reset-password/[REDACTED]'],
-  ])('redacts a reset token with %s', async (_case, path, logged) => {
-    const { log, output, entries } = captureLog();
-    // Hono's default router never matches a path holding a line terminator, so no middleware runs for one on the
-    // real app. TrieRouter does match, which holds the redaction to its promise if the router ever changes.
-    const app = new Hono({ router: new TrieRouter() }).use(requestLogger(log)).all('*', (c) => c.text('ok'));
-
-    await app.request(path);
-
-    expect(output()).not.toContain('reset-token-secret');
-    expect(entries()[0].req.url).toBe(logged);
-  });
-
-  it.each([
-    ['verification token', '/api/auth/verify-email?token=verify-token-secret', '/api/auth/verify-email'],
-    ['reset token', '/api/auth/reset-password?token=reset-token-secret', '/api/auth/reset-password'],
-    ['OAuth code', '/api/auth/callback/google?code=oauth-code-secret&state=oauth-state-secret', '/api/auth/callback/google'],
-  ])('keeps a %s in the query string out of the log', async (_case, url, logged) => {
+    [
+      'a password-reset Token in the path',
+      '/api/auth/reset-password/reset-token-secret?callbackURL=/reset',
+      '/api/auth/reset-password/[REDACTED]?callbackURL=[REDACTED]',
+    ],
+    ['a verification Token in the query', '/api/auth/verify-email?token=verify-token-secret', '/api/auth/verify-email?token=[REDACTED]'],
+    [
+      'an OAuth code and state in the query',
+      '/api/auth/callback/google?code=oauth-code-secret&state=oauth-state-secret',
+      '/api/auth/callback/google?code=[REDACTED]&state=[REDACTED]',
+    ],
+  ])('logs a request with %s in its redacted form', async (_case, url, logged) => {
     const { log, output, entries } = captureLog();
 
     await buildApp({}, log).request(url);
 
     expect(output()).not.toMatch(/-secret/);
-    expect(entries()[0].req.url).toBe(logged);
+    expect(entries()[0].req).toEqual({ method: 'GET', url: logged });
   });
 
-  it.each([
-    ['the reset-password endpoint without a token', '/api/auth/reset-password'],
-    ['a route that only starts with the reset-password name', '/api/auth/reset-password-help/topic'],
-    ['an ordinary route', '/api/users/me'],
-    ['the reset-password endpoint with a trailing slash', '/api/auth/reset-password/'],
-    ['an encoded look-alike of a longer route name', '/api/auth/reset-password%252Dhelp/topic'],
-    ['an encoded slash on another route', '/api/users%2Fme'],
-    ['a double-encoded character on another route', '/api/users/a%2520b'],
-  ])('logs %s unchanged', async (_case, path) => {
+  it('logs a request with nothing to redact unchanged', async () => {
     const { log, entries } = captureLog();
 
-    await buildApp({}, log).request(path);
+    await buildApp({}, log).request('/api/users%2Fme');
 
-    expect(entries()[0].req.url).toBe(path);
+    expect(entries()[0].req.url).toBe('/api/users%2Fme');
   });
 
   it('keeps the storage webhook secret out of the log', async () => {

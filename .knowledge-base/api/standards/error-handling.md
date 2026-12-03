@@ -90,12 +90,13 @@ An unexpected error is logged once, at `error` level, with the fixed message `Un
 ```
 
 - The cause chain is followed up to five levels, so a query error shows the driver error under it.
-- Credentials are redacted (`[REDACTED]`, from `common/utils/log-redaction.ts`): the user and password in a connection
+- Credentials are redacted (`[REDACTED]`, from `@adelie/shared/url-redaction`): the user and password in a connection
   string, and a `DrizzleQueryError`'s parameters, which can hold tokens and password hashes.
 - The error is serialised by hand under `error`, not through pino's `err` serializer, which copies every own
   property (such as `params`).
 - No request headers, cookies or bodies are logged. The request logger writes its own allow-listed entry for the same
-  request id.
+  request id; its `url` is the path and query parameter names, passed through `redactedUrl` from
+  `@adelie/shared/url-redaction`, so a Token and every query value show as `[REDACTED]`.
 
 Never log passwords, session or reset tokens, secrets, or personal data, in an error or anywhere else.
 
