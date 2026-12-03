@@ -114,3 +114,21 @@ export function redactedSpanAttribute(key: string, value: string): string {
   if (key === ATTR_URL_FRAGMENT) return redactedFragment(value);
   return redactedUrl(value);
 }
+
+/**
+ * `attributes` with each of `keys` that holds a string redacted by {@link redactedSpanAttribute}: the attributes of a
+ * span, or any other record that holds URLs. Returns the same object when nothing changed, otherwise a copy; the
+ * original is never changed.
+ */
+export function redactedUrlAttributes<T extends Record<string, unknown>>(attributes: T, keys: readonly string[] = URL_SPAN_ATTRIBUTE_KEYS): T {
+  let redacted: Record<string, unknown> | undefined;
+  for (const key of keys) {
+    const value = attributes[key];
+    if (typeof value !== 'string') continue;
+    const redactedValue = redactedSpanAttribute(key, value);
+    if (redactedValue === value) continue;
+    redacted ??= { ...attributes };
+    redacted[key] = redactedValue;
+  }
+  return (redacted as T | undefined) ?? attributes;
+}

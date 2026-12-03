@@ -1,7 +1,6 @@
-import { ATTR_URL_QUERY } from '@opentelemetry/semantic-conventions';
 import type { Breadcrumb, ErrorEvent, Event, Options, QueryParams, RequestEventData, TransactionEvent } from '@sentry/core';
 import { isDevelopmentEnvironment } from './constants/environment';
-import { REDACTED, redactedQuery, redactedUrl, URL_SPAN_ATTRIBUTE_KEYS } from './url-redaction';
+import { REDACTED, redactedQuery, redactedUrl, redactedUrlAttributes } from './url-redaction';
 
 /**
  * Spotlight and default PII are development-only so they never reach staging or production. Sentry starts before the
@@ -16,21 +15,6 @@ const REFERER_HEADER = 'referer';
 
 /** Breadcrumb `data` keys that hold a URL: `url` on fetch/xhr breadcrumbs, `from` and `to` on navigation ones. */
 const URL_BREADCRUMB_DATA_KEYS = ['url', 'from', 'to'] as const;
-
-/** `url.query` holds a query string without its `?`, so its values are redacted as a query rather than as a URL. */
-function redactedUrlValue(key: string, value: string): string {
-  return key === ATTR_URL_QUERY ? redactedQuery(value) : redactedUrl(value);
-}
-
-/** `data` with each of `keys` that holds a string redacted as a URL or a query. Other values are left as they are. */
-function withRedactedUrls<T extends Record<string, unknown>>(data: T, keys: readonly string[]): T {
-  const redacted: Record<string, unknown> = { ...data };
-  for (const key of keys) {
-    const value = redacted[key];
-    if (typeof value === 'string') redacted[key] = redactedUrlValue(key, value);
-  }
-  return redacted as T;
-}
 
 /** `query_string` with every parameter name kept and every non-empty value redacted, whichever form the SDK wrote. */
 function redactedQueryParams(query: QueryParams): QueryParams {
@@ -68,8 +52,8 @@ function redactedTransaction(event: TransactionEvent): TransactionEvent {
   const trace = redacted.contexts?.trace;
   return {
     ...redacted,
-    ...(trace?.data && { contexts: { ...redacted.contexts, trace: { ...trace, data: withRedactedUrls(trace.data, URL_SPAN_ATTRIBUTE_KEYS) } } }),
-    ...(redacted.spans && { spans: redacted.spans.map((span) => ({ ...span, data: withRedactedUrls(span.data, URL_SPAN_ATTRIBUTE_KEYS) })) }),
+    ...(trace?.data && { contexts: { ...redacted.contexts, trace: { ...trace, data: redactedUrlAttributes(trace.data) } } }),
+    ...(redacted.spans && { spans: redacted.spans.map((span) => ({ ...span, data: redactedUrlAttributes(span.data) })) }),
   };
 }
 
@@ -82,7 +66,7 @@ export function getUrlRedactionSentryOptions() {
   return {
     beforeSend: (event: ErrorEvent): ErrorEvent => withRedactedRequest(event),
     beforeBreadcrumb: (breadcrumb: Breadcrumb): Breadcrumb =>
-      breadcrumb.data ? { ...breadcrumb, data: withRedactedUrls(breadcrumb.data, URL_BREADCRUMB_DATA_KEYS) } : breadcrumb,
+      breadcrumb.data ? { ...breadcrumb, data: redactedUrlAttributes(breadcrumb.data, URL_BREADCRUMB_DATA_KEYS) } : breadcrumb,
     beforeSendTransaction: (event: TransactionEvent): TransactionEvent => redactedTransaction(event),
   } satisfies Pick<Options, 'beforeSend' | 'beforeBreadcrumb' | 'beforeSendTransaction'>;
 }

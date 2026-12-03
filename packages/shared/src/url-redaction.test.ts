@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactedQuery, redactedSpanAttribute, redactedUrl, URL_SPAN_ATTRIBUTE_KEYS } from './url-redaction';
+import { redactedQuery, redactedSpanAttribute, redactedUrl, redactedUrlAttributes, URL_SPAN_ATTRIBUTE_KEYS } from './url-redaction';
 
 const TOKEN = 'reset-token-secret';
 
@@ -149,5 +149,38 @@ describe('redactedSpanAttribute', () => {
     expect(redactedSpanAttribute('url.path', '/api/users/42')).toBe('/api/users/42');
     expect(redactedSpanAttribute('url.query', '')).toBe('');
     expect(redactedSpanAttribute('url.fragment', '')).toBe('');
+  });
+});
+
+describe('redactedUrlAttributes', () => {
+  it('redacts each URL attribute by its key and keeps every other attribute', () => {
+    const attributes = {
+      'url.full': `https://example.com/api/auth/reset-password/${TOKEN}?next=%2F`,
+      'url.query': `token=${TOKEN}`,
+      'url.fragment': `token=${TOKEN}`,
+      'http.request.method': 'GET',
+      'http.response.status_code': 200,
+    };
+
+    expect(redactedUrlAttributes(attributes)).toEqual({
+      'url.full': 'https://example.com/api/auth/reset-password/[REDACTED]?next=[REDACTED]',
+      'url.query': 'token=[REDACTED]',
+      'url.fragment': '[REDACTED]',
+      'http.request.method': 'GET',
+      'http.response.status_code': 200,
+    });
+    expect(attributes['url.query']).toBe(`token=${TOKEN}`);
+  });
+
+  it('returns the same object when nothing needs redacting', () => {
+    const attributes = { 'url.full': 'https://example.com/api/users/42', 'url.query': '', 'url.path': ['not', 'a', 'string'] };
+
+    expect(redactedUrlAttributes(attributes)).toBe(attributes);
+  });
+
+  it('redacts only the keys it is given', () => {
+    const data = { to: `/password/reset?token=${TOKEN}`, 'url.full': `/verify-email?token=${TOKEN}` };
+
+    expect(redactedUrlAttributes(data, ['to'])).toEqual({ to: '/password/reset?token=[REDACTED]', 'url.full': `/verify-email?token=${TOKEN}` });
   });
 });

@@ -1,10 +1,11 @@
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import type { ExportResult } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
-import { redactedSpanAttribute, URL_SPAN_ATTRIBUTE_KEYS } from './url-redaction';
+import { redactedUrlAttributes } from './url-redaction';
 
 export { getDevOnlySentryOptions } from './sentry';
 
@@ -31,20 +32,6 @@ export function createOtelResource(serviceName: string, serviceVersion: string =
 }
 
 type SpanAttributes = ReadableSpan['attributes'];
-
-/** `attributes` with every URL attribute redacted, or the same object when nothing changed. */
-function redactedUrlAttributes(attributes: SpanAttributes): SpanAttributes {
-  let redacted: Record<string, SpanAttributes[string]> | undefined;
-  for (const key of URL_SPAN_ATTRIBUTE_KEYS) {
-    const value = attributes[key];
-    if (typeof value !== 'string') continue;
-    const redactedValue = redactedSpanAttribute(key, value);
-    if (redactedValue === value) continue;
-    redacted ??= { ...attributes };
-    redacted[key] = redactedValue;
-  }
-  return redacted ?? attributes;
-}
 
 /** A copy of `span` carrying `attributes`. Ended spans are readonly, so the original is never changed. */
 function spanWithAttributes(span: ReadableSpan, attributes: SpanAttributes): ReadableSpan {
@@ -75,9 +62,9 @@ function redactedSpan(span: ReadableSpan): ReadableSpan {
 }
 
 /**
- * The one choke point every span passes on its way out of the process: it rewrites the URL attributes listed in
- * {@link URL_SPAN_ATTRIBUTE_KEYS} with {@link redactedSpanAttribute}, then hands the spans to `exporter`. Wrapping the
- * exporter rather than adding a span processor covers every instrumentation, including ones added later.
+ * The one choke point every span passes on its way out of the process: it rewrites the URL attributes with
+ * {@link redactedUrlAttributes}, then hands the spans to `exporter`. Wrapping the exporter rather than adding a span
+ * processor covers every instrumentation, including ones added later.
  */
 export class RedactingSpanExporter implements SpanExporter {
   readonly #exporter: SpanExporter;
@@ -86,7 +73,7 @@ export class RedactingSpanExporter implements SpanExporter {
     this.#exporter = exporter;
   }
 
-  export(...[spans, resultCallback]: Parameters<SpanExporter['export']>): void {
+  export(spans: ReadableSpan[], resultCallback: (result: ExportResult) => void): void {
     this.#exporter.export(spans.map(redactedSpan), resultCallback);
   }
 
