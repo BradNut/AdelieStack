@@ -1,5 +1,5 @@
 import { StatusCodes, withSecurityHeaders } from '@adelie/shared/constants';
-import { getDevOnlySentryOptions } from '@adelie/shared/sentry';
+import { getDevOnlySentryOptions, getUrlRedactionSentryOptions } from '@adelie/shared/sentry';
 import * as Sentry from '@sentry/sveltekit';
 import { sentryHandle } from '@sentry/sveltekit';
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
@@ -18,6 +18,7 @@ Sentry.init({
   environment: dev ? 'development' : 'production',
   tracesSampleRate: dev ? 1 : 0,
   ...getDevOnlySentryOptions(dev ? 'development' : 'production'),
+  ...getUrlRedactionSentryOptions(),
 });
 
 /** Marks where app.html expects the pre-paint theme script (it carries SvelteKit's CSP nonce). */
