@@ -124,7 +124,7 @@ describe('redactedQuery', () => {
 
 describe('URL_SPAN_ATTRIBUTE_KEYS', () => {
   it('lists every span attribute key that carries a URL or part of one', () => {
-    expect([...URL_SPAN_ATTRIBUTE_KEYS].sort()).toEqual(['http.target', 'http.url', 'url.full', 'url.path', 'url.query']);
+    expect([...URL_SPAN_ATTRIBUTE_KEYS].sort()).toEqual(['http.target', 'http.url', 'url.fragment', 'url.full', 'url.path', 'url.query']);
   });
 });
 
@@ -140,6 +140,7 @@ describe('redactedSpanAttribute', () => {
     ['http.url', 'http://localhost/verify-email?token=secret', 'http://localhost/verify-email?token=[REDACTED]'],
     ['url.query', 'token=secret&code=abc', 'token=[REDACTED]&code=[REDACTED]'],
     ['url.query', '?token=secret', '?token=[REDACTED]'],
+    ['url.fragment', 'token=secret', '[REDACTED]'],
   ])('redacts %s %j', (key, value, expected) => {
     expect(redactedSpanAttribute(key, value)).toBe(expected);
   });
@@ -147,5 +148,6 @@ describe('redactedSpanAttribute', () => {
   it('keeps a value with nothing to redact unchanged', () => {
     expect(redactedSpanAttribute('url.path', '/api/users/42')).toBe('/api/users/42');
     expect(redactedSpanAttribute('url.query', '')).toBe('');
+    expect(redactedSpanAttribute('url.fragment', '')).toBe('');
   });
 });

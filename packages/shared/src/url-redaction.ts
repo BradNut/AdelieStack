@@ -1,4 +1,11 @@
-import { ATTR_URL_FULL, ATTR_URL_PATH, ATTR_URL_QUERY, SEMATTRS_HTTP_TARGET, SEMATTRS_HTTP_URL } from '@opentelemetry/semantic-conventions';
+import {
+  ATTR_URL_FRAGMENT,
+  ATTR_URL_FULL,
+  ATTR_URL_PATH,
+  ATTR_URL_QUERY,
+  SEMATTRS_HTTP_TARGET,
+  SEMATTRS_HTTP_URL,
+} from '@opentelemetry/semantic-conventions';
 import { RESET_PASSWORD_PATH } from './constants/auth-paths';
 
 /** What stands in for a secret outside the process: a Token in a URL, a password or query parameters in an error's text. */
@@ -6,10 +13,19 @@ export const REDACTED = '[REDACTED]';
 
 /**
  * Span attribute keys that hold a URL or part of one, written by `@hono/otel` (`url.full`), the HTTP server
- * instrumentation (`url.path`, `url.query`, and the older `http.target`, `http.url`) and undici `fetch` (`url.full`).
- * Each value goes through {@link redactedSpanAttribute} before it leaves the process.
+ * instrumentation (`url.path`, `url.query`, and the older `http.target`, `http.url`), undici `fetch` (`url.full`) and
+ * Sentry's HTTP spans (`url.fragment` too). Each value goes through {@link redactedSpanAttribute} before it leaves the
+ * process.
  */
-export const URL_SPAN_ATTRIBUTE_KEYS = [ATTR_URL_FULL, ATTR_URL_PATH, ATTR_URL_QUERY, SEMATTRS_HTTP_TARGET, SEMATTRS_HTTP_URL] as const;
+export const URL_SPAN_ATTRIBUTE_KEYS = [
+  ATTR_URL_FULL,
+  ATTR_URL_PATH,
+  ATTR_URL_QUERY,
+  ATTR_URL_FRAGMENT,
+  // Deprecated keys, kept on purpose: older instrumentation still emits them.
+  SEMATTRS_HTTP_TARGET,
+  SEMATTRS_HTTP_URL,
+] as const;
 
 /**
  * Better Auth's emailed password-reset link is the one route that carries a Token in its path.
@@ -69,6 +85,11 @@ export function redactedQuery(query: string): string {
     .join(QUERY_PARAMETER_SEPARATOR);
 }
 
+/** A fragment (without its leading `#`) withheld whole when it holds anything, since a browser keeps a Token there. */
+function redactedFragment(fragment: string): string {
+  return fragment ? REDACTED : fragment;
+}
+
 /**
  * How a URL is shown outside the process (logs, spans, error reports). Accepts a full URL or a path with an optional
  * query. A password-reset Token in the path becomes {@link REDACTED}; every query parameter keeps its name and loses
@@ -78,15 +99,18 @@ export function redactedQuery(query: string): string {
 export function redactedUrl(url: string): string {
   const [, origin = '', path = '', query, fragment] = URL_PARTS_PATTERN.exec(url) ?? [];
   const redactedQueryPart = query === undefined ? '' : `?${redactedQuery(query)}`;
-  const redactedFragmentPart = fragment === undefined ? '' : `#${fragment ? REDACTED : ''}`;
+  const redactedFragmentPart = fragment === undefined ? '' : `#${redactedFragment(fragment)}`;
   return `${origin}${redactedPath(path)}${redactedQueryPart}${redactedFragmentPart}`;
 }
 
 /**
  * How the value of a span attribute listed in {@link URL_SPAN_ATTRIBUTE_KEYS} is shown outside the process.
- * `url.query` holds a query without its leading `?`, so {@link redactedUrl} would take it for a path and keep its
- * values; it goes through {@link redactedQuery} instead. Every other key holds a full URL or a path.
+ * `url.query` and `url.fragment` hold their part without its leading `?` or `#`, so {@link redactedUrl} would take
+ * them for a path and keep them; they are redacted as the query or fragment of a URL instead. Every other key holds a
+ * full URL or a path.
  */
 export function redactedSpanAttribute(key: string, value: string): string {
-  return key === ATTR_URL_QUERY ? redactedQuery(value) : redactedUrl(value);
+  if (key === ATTR_URL_QUERY) return redactedQuery(value);
+  if (key === ATTR_URL_FRAGMENT) return redactedFragment(value);
+  return redactedUrl(value);
 }
