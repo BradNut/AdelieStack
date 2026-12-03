@@ -26,11 +26,20 @@ function recordingExporter(): SpanExporter & { spans: ReadableSpan[] } {
   };
 }
 
-/** Every attribute value of `span` as a string, arrays flattened, so an unexpected writer is scanned too. */
-function attributeValues(span: ReadableSpan): string[] {
-  return Object.values(span.attributes)
+/** Every attribute value in `attributes` as a string, arrays flattened, so an unexpected writer is scanned too. */
+function attributeValues(attributes: ReadableSpan['attributes']): string[] {
+  return Object.values(attributes)
     .flat()
     .map((value) => String(value));
+}
+
+/** Everything of `span` that leaves the process as text: its name, its attributes, and each event's name and attributes. */
+function exportedText(span: ReadableSpan): string[] {
+  return [
+    span.name,
+    ...attributeValues(span.attributes),
+    ...span.events.flatMap((event) => [event.name, ...attributeValues(event.attributes ?? {})]),
+  ];
 }
 
 function spanFor(spans: ReadableSpan[], scope: string, path: string): ReadableSpan | undefined {
@@ -72,10 +81,10 @@ describe('spans exported by startOpenTelemetrySdk', () => {
     expect(exporter.spans.filter((span) => span.instrumentationScope.name === scope)).toHaveLength(3);
   });
 
-  it('carry the Token in no attribute', () => {
+  it('carry the Token in no name, attribute or event', () => {
     expect(exporter.spans).not.toHaveLength(0);
     for (const span of exporter.spans) {
-      for (const value of attributeValues(span)) expect(value).not.toContain(TOKEN);
+      for (const text of exportedText(span)) expect(text).not.toContain(TOKEN);
     }
   });
 
