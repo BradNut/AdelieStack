@@ -25,6 +25,7 @@
     "./url-redaction": "./src/url-redaction.ts"
   },
   "devDependencies": {
+    "@sentry/core": "11.19.0",
     "@types/node": "^24.19.2",
     "vitest": "5.1.2"
   }
