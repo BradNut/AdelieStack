@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactedQuery, redactedSpanAttribute, redactedUrl, redactedUrlAttributes, URL_SPAN_ATTRIBUTE_KEYS } from './url-redaction';
+import { redactedQuery, redactedSpanAttribute, redactedSpanName, redactedUrl, redactedUrlAttributes, URL_SPAN_ATTRIBUTE_KEYS } from './url-redaction';
 
 const TOKEN = 'reset-token-secret';
 
@@ -182,5 +182,31 @@ describe('redactedUrlAttributes', () => {
     const data = { to: `/password/reset?token=${TOKEN}`, 'url.full': `/verify-email?token=${TOKEN}` };
 
     expect(redactedUrlAttributes(data, ['to'])).toEqual({ to: '/password/reset?token=[REDACTED]', 'url.full': `/verify-email?token=${TOKEN}` });
+  });
+});
+
+describe('redactedSpanName', () => {
+  it.each([
+    [
+      'a method and a full URL',
+      `GET https://example.com/api/auth/reset-password/${TOKEN}`,
+      'GET https://example.com/api/auth/reset-password/[REDACTED]',
+    ],
+    ['a method and a path with a query', `POST /verify-email?token=${TOKEN}`, 'POST /verify-email?token=[REDACTED]'],
+    ['a bare path', `/api/auth/reset-password/${TOKEN}`, '/api/auth/reset-password/[REDACTED]'],
+    ['a bare full URL', `https://example.com/password/reset#token=${TOKEN}`, 'https://example.com/password/reset#[REDACTED]'],
+  ])('redacts a name made of %s', (_case, name, expected) => {
+    expect(redactedSpanName(name)).toBe(expected);
+  });
+
+  it.each([
+    ['a route id', 'GET /password/reset'],
+    ['a parameterised route id', 'GET /users/[id]'],
+    ['a method alone', 'GET'],
+    ['a database statement', 'SELECT * FROM users WHERE token = ?'],
+    ['a function name', 'resolve'],
+    ['an empty name', ''],
+  ])('returns %s byte-for-byte unchanged', (_case, name) => {
+    expect(redactedSpanName(name)).toBe(name);
   });
 });

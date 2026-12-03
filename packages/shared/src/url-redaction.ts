@@ -43,6 +43,12 @@ const MAX_PERCENT_DECODE_PASSES = 5;
 /** An optional `scheme://authority`, then the path, an optional `?query` and an optional `#fragment`. Always matches. */
 const URL_PARTS_PATTERN = /^([a-z][a-z\d+.-]*:\/\/[^/?#]*)?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/is;
 
+/**
+ * A span or transaction name that is a URL: an optional upper-case HTTP method and a space, then a path or a full
+ * URL, as `@sentry/core` names HTTP spans (`GET https://host/path`) and URL-sourced transactions (`GET /path`).
+ */
+const URL_SPAN_NAME_PATTERN = /^([A-Z]+ )?((?:[a-zA-Z][a-zA-Z\d+.-]*:\/\/|\/).*)$/s;
+
 const QUERY_PARAMETER_SEPARATOR = '&';
 const QUERY_VALUE_SEPARATOR = '=';
 
@@ -101,6 +107,18 @@ export function redactedUrl(url: string): string {
   const redactedQueryPart = query === undefined ? '' : `?${redactedQuery(query)}`;
   const redactedFragmentPart = fragment === undefined ? '' : `#${redactedFragment(fragment)}`;
   return `${origin}${redactedPath(path)}${redactedQueryPart}${redactedFragmentPart}`;
+}
+
+/**
+ * How a span or transaction name is shown outside the process. A name that is a URL, with or without a leading HTTP
+ * method, goes through {@link redactedUrl}; any other name (a function, a database statement) and a URL with nothing
+ * to redact, such as a route id like `GET /password/reset`, comes back byte-for-byte unchanged.
+ */
+export function redactedSpanName(name: string): string {
+  const match = URL_SPAN_NAME_PATTERN.exec(name);
+  if (!match) return name;
+  const [, method = '', url = ''] = match;
+  return `${method}${redactedUrl(url)}`;
 }
 
 /**

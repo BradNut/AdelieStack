@@ -115,6 +115,8 @@ describe('getUrlRedactionSentryOptions', () => {
             timestamp: 2,
             status: 'ok',
             op: 'http.client',
+            // @sentry/core names an outgoing request's span `${method} ${url}`, the URL without its query but with its path.
+            description: `GET ${ORIGIN}/api/auth/reset-password/${TOKEN}`,
             data: {
               'url.full': `${ORIGIN}/api/auth/reset-password/${TOKEN}`,
               'http.target': `/api/auth/reset-password/${TOKEN}`,
@@ -129,11 +131,19 @@ describe('getUrlRedactionSentryOptions', () => {
       const transaction = beforeSendTransaction(resetPageTransaction());
 
       expect(JSON.stringify(transaction)).not.toContain(TOKEN);
+      expect(transaction?.spans?.[0]?.description).toBe(`GET ${ORIGIN}/api/auth/reset-password/[REDACTED]`);
       expect(transaction?.spans?.[0]?.data).toEqual({
         'url.full': `${ORIGIN}/api/auth/reset-password/[REDACTED]`,
         'http.target': '/api/auth/reset-password/[REDACTED]',
         'http.request.method': 'GET',
       });
+    });
+
+    it('redacts a transaction named after its URL', () => {
+      const transaction = beforeSendTransaction({ type: 'transaction', transaction: `GET /api/auth/reset-password/${TOKEN}` });
+
+      expect(JSON.stringify(transaction)).not.toContain(TOKEN);
+      expect(transaction?.transaction).toBe('GET /api/auth/reset-password/[REDACTED]');
     });
 
     it('leaves a transaction without a Token unchanged', () => {
@@ -142,7 +152,19 @@ describe('getUrlRedactionSentryOptions', () => {
         transaction: 'GET /profile',
         request: { url: `${ORIGIN}/profile`, method: 'GET' },
         contexts: { trace: { trace_id: 'a'.repeat(32), span_id: 'b'.repeat(16), data: { 'url.full': `${ORIGIN}/profile` } } },
-        spans: [{ span_id: 'c'.repeat(16), trace_id: 'a'.repeat(32), start_timestamp: 1, status: 'ok', data: { 'url.full': `${ORIGIN}/api/me` } }],
+        spans: [
+          { span_id: 'c'.repeat(16), trace_id: 'a'.repeat(32), start_timestamp: 1, status: 'ok', description: `GET ${ORIGIN}/api/me`, data: {} },
+          { span_id: 'd'.repeat(16), trace_id: 'a'.repeat(32), start_timestamp: 1, status: 'ok', description: 'GET /users/[id]', data: {} },
+          {
+            span_id: 'e'.repeat(16),
+            trace_id: 'a'.repeat(32),
+            start_timestamp: 1,
+            status: 'ok',
+            description: 'SELECT * FROM users WHERE id = ?',
+            data: {},
+          },
+          { span_id: 'f'.repeat(16), trace_id: 'a'.repeat(32), start_timestamp: 1, status: 'ok', description: 'resolve', data: {} },
+        ],
       };
 
       expect(beforeSendTransaction(structuredClone(transaction))).toEqual(transaction);

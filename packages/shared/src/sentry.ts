@@ -1,6 +1,6 @@
-import type { Breadcrumb, ErrorEvent, Event, Options, QueryParams, RequestEventData, TransactionEvent } from '@sentry/core';
+import type { Breadcrumb, ErrorEvent, Event, Options, QueryParams, RequestEventData, SpanJSON, TransactionEvent } from '@sentry/core';
 import { isDevelopmentEnvironment } from './constants/environment';
-import { REDACTED, redactedQuery, redactedUrl, redactedUrlAttributes } from './url-redaction';
+import { REDACTED, redactedQuery, redactedSpanName, redactedUrl, redactedUrlAttributes } from './url-redaction';
 
 /**
  * Spotlight and default PII are development-only so they never reach staging or production. Sentry starts before the
@@ -43,17 +43,28 @@ function withRedactedRequest<T extends Event>(event: T): T {
   return event.request ? { ...event, request: redactedRequest(event.request) } : event;
 }
 
+/** A child span with its URL attributes redacted, and its name, which `@sentry/core` writes as `${method} ${url}`. */
+function redactedSpan(span: SpanJSON): SpanJSON {
+  return {
+    ...span,
+    ...(span.description !== undefined && { description: redactedSpanName(span.description) }),
+    data: redactedUrlAttributes(span.data),
+  };
+}
+
 /**
- * A transaction redacted like an error event, plus the URL attributes in its root span (`contexts.trace.data`) and in
- * each child span's `data`, which development tracing fills with `url.full` and friends.
+ * A transaction redacted like an error event, plus its name (a URL when no route matched), the URL attributes in its
+ * root span (`contexts.trace.data`, which holds no name) and each child span's name and `data`, which development
+ * tracing fills with `url.full` and friends.
  */
 function redactedTransaction(event: TransactionEvent): TransactionEvent {
   const redacted = withRedactedRequest(event);
   const trace = redacted.contexts?.trace;
   return {
     ...redacted,
+    ...(redacted.transaction !== undefined && { transaction: redactedSpanName(redacted.transaction) }),
     ...(trace?.data && { contexts: { ...redacted.contexts, trace: { ...trace, data: redactedUrlAttributes(trace.data) } } }),
-    ...(redacted.spans && { spans: redacted.spans.map((span) => ({ ...span, data: redactedUrlAttributes(span.data) })) }),
+    ...(redacted.spans && { spans: redacted.spans.map(redactedSpan) }),
   };
 }
 
