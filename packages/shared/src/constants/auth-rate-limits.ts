@@ -1,3 +1,4 @@
+import { RESET_PASSWORD_PATH } from './auth-paths';
 import { SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE } from './auth-session';
 import { TWO_FACTOR_OTP_PERIOD_MINUTES } from './mfa-limits';
 
@@ -58,7 +59,7 @@ export const AUTH_RATE_LIMIT_RULES = {
   '/sign-in/*': AUTH_RATE_LIMIT_DEFAULT,
   '/request-password-reset': AUTH_RATE_LIMIT_EMAIL,
   '/send-verification-email': AUTH_RATE_LIMIT_EMAIL,
-  '/reset-password': { window: 300, max: 5 },
+  [RESET_PASSWORD_PATH]: { window: 300, max: 5 },
   '/passkey/*': { window: 60, max: 10 },
 } as const satisfies Record<string, AuthRateLimitRule>;
 
