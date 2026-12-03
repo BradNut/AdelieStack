@@ -530,6 +530,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@biomejs/biome':
+        specifier: 2.6.9
+        version: 2.6.9
       '@sentry/core':
         specifier: 11.19.0
         version: 11.19.0

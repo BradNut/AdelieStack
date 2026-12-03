@@ -5,9 +5,9 @@ AdelieStack is a pnpm + Turbo monorepo: a Hono API (`apps/api`) and a SvelteKit 
 ## Commands
 
 - Use `pnpm` only; tasks run through Turbo.
-- `pnpm check`: type-checks web and API and enforces shared-code boundaries.
-- `pnpm lint`: Biome (API: full check; web: format check of `src`). `pnpm exec biome check .` covers the whole repo, as CI does.
-- `pnpm test`: API and web unit tests. `pnpm test:e2e`: Playwright.
+- `pnpm check`: type-checks web, API and `packages/shared` and enforces shared-code boundaries.
+- `pnpm lint`: Biome (API and shared: full check; web: format check of `src`). `pnpm exec biome check .` covers the whole repo, as CI does.
+- `pnpm test`: API, web and `packages/shared` unit tests. `pnpm test:e2e`: Playwright.
 - `pnpm initialize`: Docker infra, storage, DB generate/migrate/seed.
 
 ## Where to Look
