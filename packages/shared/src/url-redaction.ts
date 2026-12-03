@@ -7,7 +7,7 @@ export const REDACTED = '[REDACTED]';
 /**
  * Span attribute keys that hold a URL or part of one, written by `@hono/otel` (`url.full`), the HTTP server
  * instrumentation (`url.path`, `url.query`, and the older `http.target`, `http.url`) and undici `fetch` (`url.full`).
- * Each value goes through {@link redactedUrl} before it leaves the process.
+ * Each value goes through {@link redactedSpanAttribute} before it leaves the process.
  */
 export const URL_SPAN_ATTRIBUTE_KEYS = [ATTR_URL_FULL, ATTR_URL_PATH, ATTR_URL_QUERY, SEMATTRS_HTTP_TARGET, SEMATTRS_HTTP_URL] as const;
 
@@ -80,4 +80,13 @@ export function redactedUrl(url: string): string {
   const redactedQueryPart = query === undefined ? '' : `?${redactedQuery(query)}`;
   const redactedFragmentPart = fragment === undefined ? '' : `#${fragment ? REDACTED : ''}`;
   return `${origin}${redactedPath(path)}${redactedQueryPart}${redactedFragmentPart}`;
+}
+
+/**
+ * How the value of a span attribute listed in {@link URL_SPAN_ATTRIBUTE_KEYS} is shown outside the process.
+ * `url.query` holds a query without its leading `?`, so {@link redactedUrl} would take it for a path and keep its
+ * values; it goes through {@link redactedQuery} instead. Every other key holds a full URL or a path.
+ */
+export function redactedSpanAttribute(key: string, value: string): string {
+  return key === ATTR_URL_QUERY ? redactedQuery(value) : redactedUrl(value);
 }
