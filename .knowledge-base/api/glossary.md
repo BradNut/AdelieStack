@@ -176,7 +176,8 @@ Random data added to passwords before hashing.
 One-way cryptographic function output, used for password storage.
 
 **Token**
-A random string used for password resets or temporary authentication.
+A single-use secret carried in a Link Email's link (password reset, email verification, email change) that lets whoever holds it act as the user for that one action. It must never reach a log, trace or error report.
+_Avoid_: Session token (that is the Session's cookie), code (an OAuth authorization code is a different secret)
 
 **Presigned URL**
 Temporary URL that grants access to a private S3 object.
