@@ -96,6 +96,12 @@ function redactedFragment(fragment: string): string {
   return fragment ? REDACTED : fragment;
 }
 
+/** `url` without its `scheme://authority`, if it has one: the path, query and fragment, spelled as given. */
+export function urlWithoutOrigin(url: string): string {
+  const [, origin = ''] = URL_PARTS_PATTERN.exec(url) ?? [];
+  return url.slice(origin.length);
+}
+
 /**
  * How a URL is shown outside the process (logs, spans, error reports). Accepts a full URL or a path with an optional
  * query. A password-reset Token in the path becomes {@link REDACTED}; every query parameter keeps its name and loses

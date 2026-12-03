@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { redactedQuery, redactedSpanAttribute, redactedSpanName, redactedUrl, redactedUrlAttributes, URL_SPAN_ATTRIBUTE_KEYS } from './url-redaction';
+import {
+  redactedQuery,
+  redactedSpanAttribute,
+  redactedSpanName,
+  redactedUrl,
+  redactedUrlAttributes,
+  URL_SPAN_ATTRIBUTE_KEYS,
+  urlWithoutOrigin,
+} from './url-redaction';
 
 const TOKEN = 'reset-token-secret';
 
@@ -208,5 +216,15 @@ describe('redactedSpanName', () => {
     ['an empty name', ''],
   ])('returns %s byte-for-byte unchanged', (_case, name) => {
     expect(redactedSpanName(name)).toBe(name);
+  });
+});
+
+describe('urlWithoutOrigin', () => {
+  it.each([
+    ['a full URL', 'https://api.example.com/api/users/caf%C3%A9?x=1#top', '/api/users/caf%C3%A9?x=1#top'],
+    ['a URL with only an origin', 'https://api.example.com', ''],
+    ['a path with a query', '/api/users?x=1', '/api/users?x=1'],
+  ])('keeps everything after the origin of %s', (_case, url, expected) => {
+    expect(urlWithoutOrigin(url)).toBe(expected);
   });
 });
