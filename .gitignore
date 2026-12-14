@@ -49,4 +49,6 @@ src/lib/paraglide
 
 # Local caches and agent worktrees
 volume/
+# Paraglide's compile writes this cache; Inlang's own generated .gitignore is missing in a fresh checkout
+apps/*/project.inlang/cache/
 .claude/worktrees/
