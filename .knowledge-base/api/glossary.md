@@ -27,6 +27,10 @@ _Avoid_: account (alone), linked account, credential
 The Sign-in Account that holds the user's password. A user with two-factor enabled cannot unlink it. Better Auth calls it the `credential` account.
 _Avoid_: credential account, email account
 
+**Admin Password Set**
+An administrator giving a user a new password directly, with no current password and no reset link; it creates the Password Account when the user has none. Like a completed password reset, it ends every Session the user held, impersonation sessions and the administrator's own (when setting their own) included.
+_Avoid_: admin password reset, password override, forced password change
+
 **TOTP (Time-based One-Time Password)**
 A temporary password that changes every 30 seconds, used for multi-factor authentication.
 

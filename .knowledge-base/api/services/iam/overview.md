@@ -77,6 +77,7 @@ apps/api/src/lib/server/api/auth/
 ├── auth.second-factor.ts         # before-hook: admin endpoints need a Second Factor; the last one cannot be removed (ADR 0014)
 ├── auth.fresh-session.ts         # before-hook: change email and admin writes need a fresh session
 ├── auth.replaced-session.ts      # after-hook: a sign-in ends the session the browser held before
+├── auth.admin-password-set.ts    # account db hooks: an Admin Password Set ends the user's sessions before the write
 ├── auth.social.ts                # GitHub / Google from env
 ├── auth.social-two-factor.ts     # raises the Two-factor Challenge after a social sign-in (ADR 0012)
 ├── auth.captcha.ts, auth.hibp-status.ts, auth.provider-health.ts

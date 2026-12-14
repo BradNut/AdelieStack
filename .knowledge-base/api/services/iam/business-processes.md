@@ -101,6 +101,22 @@ ends no session.
 Needs the current password. Optionally revokes other sessions (`revokeOtherSessions`). Sends the
 "password changed" Security Event email.
 
+## Admin Password Set (`POST /admin/set-user-password`)
+
+```
+POST /admin/set-user-password { userId, newPassword }  (admin with a Second Factor, fresh session, password policy, HIBP)
+  ├─ Refused (not an admin, no Second Factor, stale session, bad password, unknown user) → nothing changes
+  └─ Accepted → every session the user held is ended, then the password is written
+                (the Password Account is created when the user has none)
+```
+
+An administrator gives a user a new password with no current password and no reset link. Like a
+completed password reset it signs the user out everywhere, impersonation sessions included, and the
+administrator too when they set their own password; an administrator setting someone else's password stays
+signed in. Sessions end before the write (`auth/auth.admin-password-set.ts`, from the account database hooks), so
+a failed write leaves the old password rather than a new one beside live sessions. A request body asking to
+keep the sessions is ignored. No web page calls the endpoint yet, and it sends no Security Event email.
+
 ## Sessions
 
 ```
