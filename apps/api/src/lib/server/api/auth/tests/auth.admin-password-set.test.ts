@@ -1,7 +1,9 @@
-import { AUTH_SESSION_FRESH_AGE, MIN_PASSWORD_LENGTH, RoleName, SocialProvider } from '@adelie/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { AUTH_SESSION_FRESH_AGE, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, RoleName, SocialProvider } from '@adelie/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHibpHealth } from '#lib/server/api/auth/auth.hibp-status';
 import { type AuthRequest, ageSessions, cookiesFrom, enrolPasskey, TEST_USER } from '../../../../../test/auth-http';
 import { createTestAuth, stubGoogleUserInfo } from '../../../../../test/auth-instance';
+import { mockHibp, PWNED_PASSWORD } from '../../../../../test/mocks/hibp.mock';
 
 const { password: PASSWORD } = TEST_USER;
 const NEW_PASSWORD = 'Another-horse-9';
@@ -18,7 +20,10 @@ let request: AuthRequest;
 let targetId: string;
 
 beforeEach(async () => {
+  // Screening on, against a stubbed HIBP that knows only PWNED_PASSWORD.
+  mockHibp([PWNED_PASSWORD]);
   t = createTestAuth({
+    hibpStatus: createHibpHealth({ enabled: true }),
     socialProviders: {
       google: {
         clientId: 'client-id',
@@ -34,6 +39,10 @@ beforeEach(async () => {
   await enrolPasskey(t.auth, admin.id);
   const { user: target } = await t.auth.api.createUser({ body: { name: 'Target', email: TARGET_EMAIL, password: PASSWORD, role: RoleName.USER } });
   targetId = target.id;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 async function signIn(email: string, password = PASSWORD) {
@@ -136,6 +145,16 @@ describe('a rejected Admin Password Set ends no session', () => {
       reason: 'with a password under the minimum length',
       caller: () => signIn(ADMIN_EMAIL),
       body: () => ({ userId: targetId, newPassword: 'x'.repeat(MIN_PASSWORD_LENGTH - 1) }),
+    },
+    {
+      reason: 'with a password over the maximum length',
+      caller: () => signIn(ADMIN_EMAIL),
+      body: () => ({ userId: targetId, newPassword: 'x'.repeat(MAX_PASSWORD_LENGTH + 1) }),
+    },
+    {
+      reason: 'with a breached password',
+      caller: () => signIn(ADMIN_EMAIL),
+      body: () => ({ userId: targetId, newPassword: PWNED_PASSWORD }),
     },
     {
       reason: 'with a password the policy refuses',
