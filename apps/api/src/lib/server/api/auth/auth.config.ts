@@ -26,6 +26,7 @@ import type { Mailer } from '#lib/server/api/mail/interfaces/mailer.interface';
 import { TwoFactorOtpEmail } from '#lib/server/api/mail/templates/two-factor-otp.template';
 import { type AccountLockoutStorage, accountLockout } from './auth.account-lockout';
 import { verifyAdminCreatedUser } from './auth.admin-created-verified';
+import { adminPasswordSetOnCreate, adminPasswordSetOnUpdate } from './auth.admin-password-set';
 import { type CaptchaConfig, captchaPlugin, createCaptchaHealth } from './auth.captcha';
 import type { UserCreateBefore } from './auth.database-hooks';
 import { freshSessionGuard } from './auth.fresh-session';
@@ -259,6 +260,8 @@ export function createAuth({
     },
     databaseHooks: {
       user: { create: { before: chainUserCreateBefore(seedPreferredLanguage, verifyAdminCreatedUser) } },
+      // An Admin Password Set ends the user's Sessions just before the password is written, as a password reset does.
+      account: { create: { before: adminPasswordSetOnCreate }, update: { before: adminPasswordSetOnUpdate } },
       // Refreshes slide the expiry forward, but never past the absolute lifetime from sign-in.
       session: { update: { before: capSessionLifetime } },
     },
