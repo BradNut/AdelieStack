@@ -101,6 +101,22 @@ ends no session.
 Needs the current password. Optionally revokes other sessions (`revokeOtherSessions`). Sends the
 "password changed" Security Event email.
 
+## Admin Password Set (`POST /admin/set-user-password`)
+
+```
+POST /admin/set-user-password { userId, newPassword }  (admin with a Second Factor, fresh session, password policy, HIBP)
+  ├─ Refused (not an admin, no Second Factor, stale session, bad password, unknown user) → nothing changes
+  └─ Accepted → every session the user held is ended, then the password is written
+                (the Password Account is created when the user has none)
+```
+
+An administrator gives a user a new password with no current password and no reset link. Like a
+completed password reset it signs the user out everywhere, impersonation sessions included, and the
+administrator too when they set their own password; an administrator setting someone else's password stays
+signed in. Sessions end before the write (`auth/auth.admin-password-set.ts`, from the account database hooks), so
+a failed write leaves the old password rather than a new one beside live sessions. A request body asking to
+keep the sessions is ignored. No web page calls the endpoint yet, and it sends no Security Event email.
+
 ## Sessions
 
 ```
@@ -169,9 +185,11 @@ instead of a 403 page. The seeded admin's first run follows this path (see the
 - The last remaining sign-in method cannot be unlinked.
 - Admin capabilities need a Second Factor; an admin cannot remove their last one.
 - Password guessing is limited per client IP by the rate limiter, and per email address across clients:
-  100 consecutive failures (until a correct password) lock password sign-in for that address for 15 minutes
-  from the last one (`429 SIGN_IN_TEMPORARILY_LOCKED`). Refused attempts do not count or extend the lock; the
-  count starts again when it ends. Unknown addresses are counted and refused the same way.
+  every 30 consecutive failures lock password sign-in for that address (`429 SIGN_IN_TEMPORARILY_LOCKED`),
+  each lock longer than the last: 15 minutes, then 1 hour, then 4 hours, staying at 4 hours, from the failure
+  that reached it. Refused attempts do not count or extend a lock. A correct password, or a day without
+  failures, starts again at 15 minutes; a lock always ends on its own. Unknown addresses are counted and
+  refused the same way.
 - Second-factor guessing is also limited per account: 10 failed codes lock verification for 15
   minutes (`429 ACCOUNT_TEMPORARILY_LOCKED`); a correct code resets the count.
 

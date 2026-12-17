@@ -1,6 +1,6 @@
 // Import from the constants subpath: the package root pulls in zod schemas, which would run before z.config({ jitless: true }) below.
 import { StatusCodes } from '@adelie/shared/constants';
-import { getDevOnlySentryOptions } from '@adelie/shared/sentry';
+import { getDevOnlySentryOptions, getUrlRedactionSentryOptions } from '@adelie/shared/sentry';
 import * as Sentry from '@sentry/sveltekit';
 import type { HandleClientError } from '@sveltejs/kit/hooks';
 import { z } from 'zod';
@@ -15,6 +15,7 @@ Sentry.init({
   environment: dev ? 'development' : 'production',
   tracesSampleRate: dev ? 1 : 0,
   ...getDevOnlySentryOptions(dev ? 'development' : 'production'),
+  ...getUrlRedactionSentryOptions(),
 });
 
 export const handleError: HandleClientError = ({ kind, error }) => {

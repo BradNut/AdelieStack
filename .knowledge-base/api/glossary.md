@@ -27,6 +27,10 @@ _Avoid_: account (alone), linked account, credential
 The Sign-in Account that holds the user's password. A user with two-factor enabled cannot unlink it. Better Auth calls it the `credential` account.
 _Avoid_: credential account, email account
 
+**Admin Password Set**
+An administrator giving a user a new password directly, with no current password and no reset link; it creates the Password Account when the user has none. Like a completed password reset, it ends every Session the user held, impersonation sessions and the administrator's own (when setting their own) included.
+_Avoid_: admin password reset, password override, forced password change
+
 **TOTP (Time-based One-Time Password)**
 A temporary password that changes every 30 seconds, used for multi-factor authentication.
 
@@ -132,6 +136,10 @@ Restricting the number of requests a client can make in a time window. The API h
 **Auth Rate Limiting**
 The limits on every auth request, owned by Better Auth, with stricter limits for sign-in, two-factor, password reset and passkey requests. See [ADR 0006](../../docs/adr/0006-better-auth-owns-auth-rate-limiting.md).
 
+**Account Lockout**
+Password sign-in refused for one email address, from any client, after too many consecutive wrong passwords: every 30 failures lock it, for 15 minutes, then 1 hour, then 4 hours, staying at 4 hours. A correct password or a day without failures starts again at 15 minutes; a lock always ends on its own. Unknown addresses are counted and refused the same way. Within NIST SP 800-63B and OWASP ASVS (at most 100 failures an hour per account). Second-factor codes have their own, fixed lockout (Better Auth's). See `AUTH_ACCOUNT_SIGN_IN_LOCKOUT`.
+_Avoid_: account lock
+
 **Route Rate Limiting**
 An optional limit a developer adds to one of their own routes, keyed on the signed-in user or else the client IP. No route uses it out of the box; it never covers auth requests.
 
@@ -172,7 +180,8 @@ Random data added to passwords before hashing.
 One-way cryptographic function output, used for password storage.
 
 **Token**
-A random string used for password resets or temporary authentication.
+A single-use secret carried in a Link Email's link (password reset, email verification, email change) that lets whoever holds it act as the user for that one action. It must never reach a log, trace or error report.
+_Avoid_: Session token (that is the Session's cookie), code (an OAuth authorization code is a different secret)
 
 **Presigned URL**
 Temporary URL that grants access to a private S3 object.

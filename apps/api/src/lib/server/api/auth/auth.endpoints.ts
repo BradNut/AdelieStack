@@ -1,3 +1,5 @@
+import { RESET_PASSWORD_PATH } from '@adelie/shared';
+
 /**
  * Better Auth endpoint paths, relative to the auth basePath, for the hooks and guards that act on them. Better Auth
  * owns these names, so an upgrade that renames one changes it here only. (`packages/shared` lists the client-visible
@@ -12,7 +14,7 @@ export const AuthEndpoint = {
   PASSKEY_VERIFY_REGISTRATION: '/passkey/verify-registration',
   CHANGE_PASSWORD: '/change-password',
   CHANGE_EMAIL: '/change-email',
-  RESET_PASSWORD: '/reset-password',
+  RESET_PASSWORD: RESET_PASSWORD_PATH,
   VERIFY_EMAIL: '/verify-email',
   VERIFY_BACKUP_CODE: '/two-factor/verify-backup-code',
   GENERATE_BACKUP_CODES: '/two-factor/generate-backup-codes',
