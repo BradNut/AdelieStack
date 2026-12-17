@@ -22,6 +22,6 @@ Sentry.init({
   tracesSampleRate: 0,
   release: `adelie@${process.env.SITE_VERSION || '0.0.1'}`,
   ...getDevOnlySentryOptions(process.env.ENVIRONMENT),
-  // URLs, query values and the Referer lose any Token before an event, breadcrumb or transaction leaves the process.
+  // URLs, query values and the Referer lose any Token before an event, breadcrumb or span leaves the process.
   ...getUrlRedactionSentryOptions(),
 });

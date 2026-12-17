@@ -41,9 +41,9 @@
     "machine-translate": "pnpm --filter @adelie/web machine-translate"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "turbo": "2.11.13",
+    "@biomejs/biome": "2.6.11",
+    "turbo": "2.11.17",
     "typescript": "^7.0.2"
   },
-  "packageManager": "pnpm@10.34.9"
+  "packageManager": "pnpm@10.34.10"
 }
