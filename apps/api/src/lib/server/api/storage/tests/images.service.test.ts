@@ -1,10 +1,11 @@
-import { StatusCodes } from '@adelie/shared';
+import { Environment, StatusCodes } from '@adelie/shared';
 import { Container } from '@needle-di/core';
 import { Hono } from 'hono';
 import { contextStorage } from 'hono/context-storage';
+import pino from 'pino';
 import sharp, { type ResizeOptions } from 'sharp';
-import { onError } from 'stoker/middlewares';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { errorHandler } from '#lib/server/api/common/middleware/error-handler.middleware';
 import { requestLocale } from '#lib/server/api/common/middleware/locale.middleware';
 import { LoggerService } from '#lib/server/api/common/services/logger.service';
 import type { HonoEnv } from '#lib/server/api/common/utils/hono';
@@ -29,7 +30,7 @@ const localisedFailure = async (locale: string, bytes: Buffer, options: ResizeOp
       await createService().resize(bytes, options);
       return c.body(null);
     })
-    .onError(onError);
+    .onError(errorHandler({ envs: { ENVIRONMENT: Environment.PRODUCTION }, logger: pino({ enabled: false }) }));
 
   const response = await app.request('/', { headers: { 'accept-language': locale } });
   return ((await response.json()) as { message: string }).message;
