@@ -755,4 +755,21 @@ describe('browser session cookie', () => {
       expect(await browserSessionCookie({ ENVIRONMENT: environment, BETTER_AUTH_URL: 'https://app.example.com' })).toMatch(/;\s*Secure/i);
     },
   );
+
+  // Hono 5 signs the cookie name with the value, so this pins that a cookie the app signed still verifies on return.
+  it('keeps a returning browser on the id it was given', async () => {
+    const app = buildApp();
+    const issued = (await app.request('/api/healthz')).headers.getSetCookie().find((cookie) => cookie.startsWith('_id='));
+    expect(issued).toBeDefined();
+
+    const returning = await app.request('/api/healthz', { headers: { cookie: issued?.split(';')[0] ?? '' } });
+
+    expect(returning.headers.getSetCookie().some((cookie) => cookie.startsWith('_id='))).toBe(false);
+  });
+
+  it('replaces a cookie whose signature does not verify', async () => {
+    const res = await buildApp().request('/api/healthz', { headers: { cookie: '_id=forged.c2lnbmF0dXJl' } });
+
+    expect(res.headers.getSetCookie().some((cookie) => cookie.startsWith('_id='))).toBe(true);
+  });
 });
