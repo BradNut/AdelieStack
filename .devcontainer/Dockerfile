@@ -1,8 +1,8 @@
-FROM mcr.microsoft.com/devcontainers/javascript-node:5.2.6-24
+FROM mcr.microsoft.com/devcontainers/javascript-node:5.2.7-24
 
 # Install pnpm (the version in the root package.json packageManager), Playwright deps, and additional tools in a single RUN.
 # valkey-cli comes from valkey-tools; older Debian bases lack it, so fall back to redis-tools (same protocol).
-RUN corepack enable && corepack prepare pnpm@10.26.0 --activate \
+RUN corepack enable && corepack prepare pnpm@10.34.10 --activate \
     && npx playwright install-deps \
     && apt-get update && apt-get install -y \
         postgresql-client \
