@@ -1,7 +1,6 @@
 import { API_BASE_PATH, AUTH_ROUTE, isDevelopmentEnvironment, MAX_REQUEST_BODY_BYTES, STORAGE_ROUTE } from '@adelie/shared';
 import { inject, injectable } from '@needle-di/core';
 import { contextStorage } from 'hono/context-storage';
-import { notFound, serveEmojiFavicon } from 'stoker/middlewares';
 import { AdminExampleController } from './admin/admin-example.controller';
 import { AuthService } from './auth/auth.service';
 import { authSession } from './auth/auth-session.middleware';
@@ -9,8 +8,10 @@ import { ConfigService } from './common/configs/config.service';
 import { RootController } from './common/factories/controllers.factory';
 import { requestBodyLimit } from './common/middleware/body-limit.middleware';
 import { browserSessions } from './common/middleware/browser-session.middleware';
+import { serveEmojiFavicon } from './common/middleware/emoji-favicon.middleware';
 import { errorHandler } from './common/middleware/error-handler.middleware';
 import { requestLocale } from './common/middleware/locale.middleware';
+import { notFound } from './common/middleware/not-found.middleware';
 import { otelInstrumentation } from './common/middleware/otel.middleware';
 import { serverRequestId } from './common/middleware/request-id.middleware';
 import { requestLogger } from './common/middleware/request-logger.middleware';
@@ -57,7 +58,7 @@ export class ApplicationController extends RootController {
       .use(contextStorage())
       .use(requestLocale)
       .use(browserSessions(this.configService.envs))
-      .use(serveEmojiFavicon('📝'))
+      .use(serveEmojiFavicon('📝', API_BASE_PATH))
       .use(requestLogger(this.loggerService.log))
       // Ahead of every route, Better Auth's and the storage webhook's included, so no handler buffers an oversized body.
       .use(requestBodyLimit(MAX_REQUEST_BODY_BYTES));

@@ -369,6 +369,15 @@ describe('unknown route', () => {
   });
 });
 
+describe('favicon', () => {
+  it('serves the emoji favicon under the API base path', async () => {
+    const res = await buildApp().request('/api/favicon.ico');
+
+    expect(res.status).toBe(StatusCodes.OK);
+    expect(res.headers.get('content-type')).toBe('image/svg+xml');
+  });
+});
+
 describe('missing client address warning', () => {
   const logged: string[] = [];
   const log = pino({ level: 'warn' }, { write: (line: string) => void logged.push(line) });
