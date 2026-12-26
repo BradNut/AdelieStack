@@ -1,4 +1,5 @@
-import type { Breadcrumb, ErrorEvent, QueryParams, TransactionEvent } from '@sentry/core';
+import { type Breadcrumb, createTransport, type ErrorEvent, initAndBind, type QueryParams, type StreamedSpanJSON, startSpan } from '@sentry/core';
+import { ServerRuntimeClient } from '@sentry/core/server';
 import { describe, expect, it } from 'vitest';
 import { getUrlRedactionSentryOptions } from './sentry';
 
@@ -6,7 +7,7 @@ const TOKEN = 'reset-token-secret';
 const ORIGIN = 'https://adelie.example';
 const RESET_PAGE = `/password/reset?token=${TOKEN}`;
 
-const { beforeSend, beforeBreadcrumb, beforeSendTransaction } = getUrlRedactionSentryOptions();
+const { beforeSend, beforeBreadcrumb, beforeSendSpan } = getUrlRedactionSentryOptions();
 
 /** An error raised on the reset page, as the SvelteKit server SDK reports it. */
 function resetPageErrorEvent(): ErrorEvent {
@@ -51,10 +52,17 @@ describe('getUrlRedactionSentryOptions', () => {
       expect(event?.request?.headers).toEqual({ [header]: `${ORIGIN}/password/reset?token=[REDACTED]` });
     });
 
+    it('redacts the Token in a transaction name that is the request path', () => {
+      const event = beforeSend({ type: undefined, transaction: `GET /api/auth/reset-password/${TOKEN}` });
+
+      expect(event.transaction).toBe('GET /api/auth/reset-password/[REDACTED]');
+    });
+
     it('leaves an event without a Token unchanged', () => {
       const event: ErrorEvent = {
         type: undefined,
         message: 'Boom',
+        transaction: 'GET /profile',
         request: { url: `${ORIGIN}/profile`, method: 'GET', headers: { referer: `${ORIGIN}/` } },
       };
 
@@ -88,86 +96,94 @@ describe('getUrlRedactionSentryOptions', () => {
     });
   });
 
-  describe('beforeSendTransaction', () => {
-    /** A development-traced reset-page load whose proxied auth `fetch` span holds the Token in `url.full`. */
-    function resetPageTransaction(): TransactionEvent {
+  describe('beforeSendSpan', () => {
+    function span(overrides: Partial<StreamedSpanJSON>): StreamedSpanJSON {
       return {
-        type: 'transaction',
-        transaction: 'GET /password/reset',
-        request: {
-          url: `${ORIGIN}${RESET_PAGE}`,
-          method: 'GET',
-          query_string: [['token', TOKEN]],
-          headers: { Referer: `${ORIGIN}${RESET_PAGE}` },
-        },
-        contexts: {
-          trace: {
-            trace_id: 'a'.repeat(32),
-            span_id: 'b'.repeat(16),
-            data: { 'url.full': `${ORIGIN}${RESET_PAGE}`, 'url.query': `token=${TOKEN}` },
-          },
-        },
-        spans: [
-          {
-            span_id: 'c'.repeat(16),
-            trace_id: 'a'.repeat(32),
-            start_timestamp: 1,
-            timestamp: 2,
-            status: 'ok',
-            op: 'http.client',
-            // @sentry/core names an outgoing request's span `${method} ${url}`, the URL without its query but with its path.
-            description: `GET ${ORIGIN}/api/auth/reset-password/${TOKEN}`,
-            data: {
-              'url.full': `${ORIGIN}/api/auth/reset-password/${TOKEN}`,
-              'http.target': `/api/auth/reset-password/${TOKEN}`,
-              'http.request.method': 'GET',
-            },
-          },
-        ],
+        trace_id: 'a'.repeat(32),
+        span_id: 'b'.repeat(16),
+        name: 'resolve',
+        start_timestamp: 1,
+        end_timestamp: 2,
+        status: 'ok',
+        is_segment: false,
+        attributes: {},
+        ...overrides,
       };
     }
 
-    it('leaves no Token anywhere in a reset-page transaction', () => {
-      const transaction = beforeSendTransaction(resetPageTransaction());
+    it('leaves no Token in the name or attributes of a span', () => {
+      const redacted = beforeSendSpan(
+        span({
+          name: `GET ${ORIGIN}/api/auth/reset-password/${TOKEN}`,
+          attributes: {
+            'sentry.segment.name': `GET /api/auth/reset-password/${TOKEN}`,
+            'url.full': `${ORIGIN}${RESET_PAGE}`,
+            'url.path': `/api/auth/reset-password/${TOKEN}`,
+            'url.query': `token=${TOKEN}`,
+            'http.request.header.referer': [`${ORIGIN}${RESET_PAGE}`],
+            'http.request.method': 'GET',
+          },
+        }),
+      );
 
-      expect(JSON.stringify(transaction)).not.toContain(TOKEN);
-      expect(transaction?.spans?.[0]?.description).toBe(`GET ${ORIGIN}/api/auth/reset-password/[REDACTED]`);
-      expect(transaction?.spans?.[0]?.data).toEqual({
-        'url.full': `${ORIGIN}/api/auth/reset-password/[REDACTED]`,
-        'http.target': '/api/auth/reset-password/[REDACTED]',
+      expect(JSON.stringify(redacted)).not.toContain(TOKEN);
+      expect(redacted.name).toBe(`GET ${ORIGIN}/api/auth/reset-password/[REDACTED]`);
+      expect(redacted.attributes).toEqual({
+        'sentry.segment.name': 'GET /api/auth/reset-password/[REDACTED]',
+        'url.full': `${ORIGIN}/password/reset?token=[REDACTED]`,
+        'url.path': '/api/auth/reset-password/[REDACTED]',
+        'url.query': 'token=[REDACTED]',
+        'http.request.header.referer': [`${ORIGIN}/password/reset?token=[REDACTED]`],
         'http.request.method': 'GET',
       });
     });
 
-    it('redacts a transaction named after its URL', () => {
-      const transaction = beforeSendTransaction({ type: 'transaction', transaction: `GET /api/auth/reset-password/${TOKEN}` });
+    it('redacts a Referer written as a single value', () => {
+      const redacted = beforeSendSpan(span({ attributes: { 'http.request.header.referer': `${ORIGIN}${RESET_PAGE}` } }));
 
-      expect(JSON.stringify(transaction)).not.toContain(TOKEN);
-      expect(transaction?.transaction).toBe('GET /api/auth/reset-password/[REDACTED]');
+      expect(redacted.attributes['http.request.header.referer']).toBe(`${ORIGIN}/password/reset?token=[REDACTED]`);
     });
 
-    it('leaves a transaction without a Token unchanged', () => {
-      const transaction: TransactionEvent = {
-        type: 'transaction',
-        transaction: 'GET /profile',
-        request: { url: `${ORIGIN}/profile`, method: 'GET' },
-        contexts: { trace: { trace_id: 'a'.repeat(32), span_id: 'b'.repeat(16), data: { 'url.full': `${ORIGIN}/profile` } } },
-        spans: [
-          { span_id: 'c'.repeat(16), trace_id: 'a'.repeat(32), start_timestamp: 1, status: 'ok', description: `GET ${ORIGIN}/api/me`, data: {} },
-          { span_id: 'd'.repeat(16), trace_id: 'a'.repeat(32), start_timestamp: 1, status: 'ok', description: 'GET /users/[id]', data: {} },
-          {
-            span_id: 'e'.repeat(16),
-            trace_id: 'a'.repeat(32),
-            start_timestamp: 1,
-            status: 'ok',
-            description: 'SELECT * FROM users WHERE id = ?',
-            data: {},
-          },
-          { span_id: 'f'.repeat(16), trace_id: 'a'.repeat(32), start_timestamp: 1, status: 'ok', description: 'resolve', data: {} },
-        ],
-      };
+    it.each(['GET /users/[id]', 'SELECT * FROM users WHERE id = ?', 'resolve'])('leaves a span named "%s" without a Token unchanged', (name) => {
+      const original = span({
+        name,
+        attributes: { 'sentry.segment.name': 'GET /profile', 'url.full': `${ORIGIN}/profile`, 'http.response.status_code': 200 },
+      });
 
-      expect(beforeSendTransaction(structuredClone(transaction))).toEqual(transaction);
+      expect(beforeSendSpan(structuredClone(original))).toEqual(original);
     });
+  });
+
+  // Runs the real SDK, so an upgrade that stops calling one of the hooks fails here.
+  it('is applied by Sentry to the errors and spans it sends', async () => {
+    const sent: string[] = [];
+    const client = initAndBind(ServerRuntimeClient, {
+      dsn: 'https://key@sentry.example/1',
+      tracesSampleRate: 1,
+      integrations: [],
+      stackParser: () => [],
+      transport: (options) =>
+        createTransport(options, async ({ body }) => {
+          sent.push(typeof body === 'string' ? body : new TextDecoder().decode(body));
+          return { statusCode: 200 };
+        }),
+      ...getUrlRedactionSentryOptions(),
+    });
+
+    // Marked as named after its URL, as Sentry's HTTP instrumentation does; that keeps the name out of the envelope header.
+    startSpan(
+      { name: `GET /api/auth/reset-password/${TOKEN}`, attributes: { 'sentry.segment.name.source': 'url', 'url.full': `${ORIGIN}${RESET_PAGE}` } },
+      () => {
+        client.captureEvent({ message: 'Reset failed', transaction: `GET /api/auth/reset-password/${TOKEN}` });
+      },
+    );
+    await client.flush();
+    await client.close();
+
+    const envelopes = sent.join('\n');
+    expect(envelopes).toContain('Reset failed');
+    expect(envelopes).toContain('"url.full"');
+    expect(envelopes).toContain('[REDACTED]');
+    expect(envelopes).not.toContain(TOKEN);
   });
 });

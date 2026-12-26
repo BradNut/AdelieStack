@@ -102,6 +102,7 @@ describe('spans exported by startOpenTelemetrySdk', () => {
 
     expect(serverSpan?.attributes).toMatchObject({ 'url.path': ORDINARY_PATH, 'url.scheme': 'http' });
     expect(serverSpan?.attributes).not.toHaveProperty('url.query');
-    expect(clientSpan?.attributes).toMatchObject({ 'url.full': `${origin}${ORDINARY_PATH}`, 'url.path': ORDINARY_PATH, 'url.query': '' });
+    expect(clientSpan?.attributes).toMatchObject({ 'url.full': `${origin}${ORDINARY_PATH}`, 'url.path': ORDINARY_PATH });
+    expect(clientSpan?.attributes).not.toHaveProperty('url.query');
   });
 });
