@@ -1,9 +1,11 @@
+import { Environment } from '@adelie/shared';
 import { Hono } from 'hono';
 import { contextStorage } from 'hono/context-storage';
-import { onError } from 'stoker/middlewares';
+import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { assertSignedIn } from '#lib/server/api/auth/assert-signed-in';
 import { m } from '#lib/server/api/common/i18n/index';
+import { errorHandler } from '#lib/server/api/common/middleware/error-handler.middleware';
 import { requestLocale } from '#lib/server/api/common/middleware/locale.middleware';
 import type { HonoEnv } from '#lib/server/api/common/utils/hono';
 
@@ -16,7 +18,7 @@ function createApp() {
       assertSignedIn(c.var.session);
       return c.json({ ok: true });
     })
-    .onError(onError);
+    .onError(errorHandler({ envs: { ENVIRONMENT: Environment.PRODUCTION }, logger: pino({ enabled: false }) }));
 }
 
 function get(path: string, acceptLanguage?: string, cookie?: string) {

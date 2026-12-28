@@ -28,8 +28,8 @@
     "./url-redaction": "./src/url-redaction.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "@sentry/core": "11.27.0",
+    "@biomejs/biome": "2.6.12",
+    "@sentry/core": "11.29.0",
     "@types/node": "^24.19.5",
     "vitest": "5.1.2"
   }

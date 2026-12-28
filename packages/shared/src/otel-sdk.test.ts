@@ -103,6 +103,7 @@ describe('spans exported by startOpenTelemetrySdk', () => {
     expect(serverSpan?.attributes).toMatchObject({ 'url.path': ORDINARY_PATH, 'url.scheme': 'http' });
     expect(serverSpan?.attributes).not.toHaveProperty('url.query');
     expect(clientSpan?.attributes).toMatchObject({ 'url.full': `${origin}${ORDINARY_PATH}`, 'url.path': ORDINARY_PATH });
+    // instrumentation-undici records `url.query` only when the URL has a query string.
     expect(clientSpan?.attributes).not.toHaveProperty('url.query');
   });
 });
