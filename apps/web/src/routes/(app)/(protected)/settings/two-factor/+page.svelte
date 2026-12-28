@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { passwordConfirmDto, twoFactorCodeDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -111,7 +112,7 @@
 				<p class="mb-2 text-sm text-muted-foreground">Save these now. Each works once if you lose your device.</p>
 				{@render codesList(enrolment.backupCodes)}
 			</div>
-			<form method="POST" use:confirmEnhance class="grid gap-2">
+			<form method="POST" {@attach fromAction(confirmEnhance)} class="grid gap-2">
 				<Form.Field form={sf_confirm} name="code">
 					<Form.Control>
 						{#snippet children({ props })}
@@ -137,7 +138,7 @@
 			<Card.Description>You'll be asked for a code when you sign in with your password.</Card.Description>
 		</Card.Header>
 		<Card.Content class="grid gap-6">
-			<form method="POST" use:regenerateEnhance class="grid gap-2">
+			<form method="POST" {@attach fromAction(regenerateEnhance)} class="grid gap-2">
 				<h3 class="font-medium">Regenerate recovery codes</h3>
 				<Form.Field form={sf_regenerate} name="password">
 					<Form.Control>
@@ -158,7 +159,7 @@
 			{#if regeneratedCodes}
 				{@render codesList(regeneratedCodes)}
 			{/if}
-			<form method="POST" use:disableEnhance class="grid gap-2 border-t pt-6">
+			<form method="POST" {@attach fromAction(disableEnhance)} class="grid gap-2 border-t pt-6">
 				<h3 class="font-medium">Turn off two-factor</h3>
 				<Form.Field form={sf_disable} name="password">
 					<Form.Control>
@@ -184,7 +185,7 @@
 			<Card.Title>Two-factor authentication is off</Card.Title>
 			<Card.Description>Add a second step to sign-in with an authenticator app, or an emailed code.</Card.Description>
 		</Card.Header>
-		<form method="POST" use:enableEnhance>
+		<form method="POST" {@attach fromAction(enableEnhance)}>
 			<Card.Content>
 				<Form.Field form={sf_enable} name="password">
 					<Form.Control>

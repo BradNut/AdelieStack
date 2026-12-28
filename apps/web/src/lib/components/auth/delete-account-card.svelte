@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { AppRoute, deleteAccountDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -51,7 +52,7 @@
 					<Dialog.Title>Delete your account?</Dialog.Title>
 					<Dialog.Description>Enter your password to confirm.</Dialog.Description>
 				</Dialog.Header>
-				<form method="POST" use:deleteEnhance class="grid gap-4">
+				<form method="POST" {@attach fromAction(deleteEnhance)} class="grid gap-4">
 					<Form.Field form={sf_delete} name="password">
 						<Form.Control>
 							{#snippet children({ props })}

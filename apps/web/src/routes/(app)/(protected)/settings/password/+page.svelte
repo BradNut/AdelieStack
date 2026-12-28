@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { changePasswordDto, MIN_PASSWORD_LENGTH } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -41,7 +42,7 @@
 	<Card.Header>
 		<Card.Title>Change Password</Card.Title>
 	</Card.Header>
-	<form method="POST" use:passwordEnhance>
+	<form method="POST" {@attach fromAction(passwordEnhance)}>
 		<Card.Content class="grid gap-2">
 			<Form.Field form={sf_password} name="current_password">
 				<Form.Control>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { AppRoute, AuthCallbackPath, MIN_PASSWORD_LENGTH, signupDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
 	import { authClient } from '#lib/auth-client.ts';
@@ -73,7 +74,7 @@
 			<Card.Title class="text-2xl">Signup for an account</Card.Title>
 		</Card.Header>
 		<Card.Content>
-			<form method="POST" use:signupEnhance class="grid gap-2 mt-4">
+			<form method="POST" {@attach fromAction(signupEnhance)} class="grid gap-2 mt-4">
 				<Form.Field form={sf_signup} name="name">
 					<Form.Control>
 						{#snippet children({ props })}

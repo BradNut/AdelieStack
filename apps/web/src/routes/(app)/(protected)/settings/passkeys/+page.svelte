@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { passkeyNameDto } from '@adelie/shared';
 	import { onMount } from 'svelte';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -82,7 +83,7 @@
 				<li class="text-sm text-muted-foreground">No passkeys yet.</li>
 			{/each}
 		</ul>
-		<form method="POST" use:addEnhance class="grid gap-2 border-t pt-6">
+		<form method="POST" {@attach fromAction(addEnhance)} class="grid gap-2 border-t pt-6">
 			<Form.Field form={sf_add} name="name">
 				<Form.Control>
 					{#snippet children({ props })}
