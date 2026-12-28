@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { updateProfileDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -41,7 +42,7 @@
 	<Card.Header>
 		<Card.Title>Update Profile</Card.Title>
 	</Card.Header>
-	<form method="POST" use:profileEnhance>
+	<form method="POST" {@attach fromAction(profileEnhance)}>
 		<Card.Content>
 			<Form.Field form={sf_profile} name="name">
 				<Form.Control>

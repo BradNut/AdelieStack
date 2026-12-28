@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { AppRoute, MIN_PASSWORD_LENGTH, resetPasswordEmailDto, resetPasswordNewPasswordDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -80,7 +81,7 @@
 					<Alert.Description>{m.password_reset_signs_out_everywhere()}</Alert.Description>
 				</Alert.Root>
 			{/if}
-			<form method="POST" use:newPasswordEnhance class="grid gap-2">
+			<form method="POST" {@attach fromAction(newPasswordEnhance)} class="grid gap-2">
 				<Form.Field form={sf_new_password} name="password">
 					<Form.Control>
 						{#snippet children({ props })}
@@ -120,7 +121,7 @@
 					<Alert.Description>The reset link is invalid or has expired. Request a new one below.</Alert.Description>
 				</Alert.Root>
 			{/if}
-			<form method="POST" use:emailEnhance class="grid gap-2">
+			<form method="POST" {@attach fromAction(emailEnhance)} class="grid gap-2">
 				<Form.Field form={sf_email} name="email">
 					<Form.Control>
 						{#snippet children({ props })}

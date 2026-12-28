@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { AuthCallbackPath, changeEmailDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
 	import { authClient } from '#lib/auth-client.ts';
@@ -48,7 +49,7 @@
 			Your account email is <span data-testid="current-email">{data.authedUser?.email}</span>.
 		</Card.Description>
 	</Card.Header>
-	<form method="POST" use:emailEnhance>
+	<form method="POST" {@attach fromAction(emailEnhance)}>
 		<Card.Content class="grid gap-4">
 			{#if pendingEmail}
 				<Alert.Root data-testid="email-change-pending">
