@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { type AuthedUser, MATCH_MY_BROWSER, updatePreferredLanguageDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -59,7 +60,7 @@
 		<Card.Title id="preferred-language-title">{m.language_label()}</Card.Title>
 		<Card.Description>{m.language_description()}</Card.Description>
 	</Card.Header>
-	<form method="POST" use:languageEnhance>
+	<form method="POST" {@attach fromAction(languageEnhance)}>
 		<Card.Content>
 			<Form.Field form={sf_language} name="preferredLanguage">
 				<Form.Control>

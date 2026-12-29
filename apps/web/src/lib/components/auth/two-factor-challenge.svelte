@@ -53,6 +53,7 @@
 
 <script lang="ts">
 	import { recoveryCodeDto, twoFactorCodeDto } from '@adelie/shared';
+	import { fromAction } from 'svelte/attachments';
 	import { toast } from 'svelte-sonner';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
@@ -164,7 +165,7 @@
 		<Tabs.Trigger value="recovery">{m.two_factor_tab_recovery()}</Tabs.Trigger>
 	</Tabs.List>
 	<Tabs.Content value="totp">
-		<form method="POST" use:totpEnhance class="grid gap-2">
+		<form method="POST" {@attach fromAction(totpEnhance)} class="grid gap-2">
 			<Form.Field form={sf_totp} name="code">
 				<Form.Control>
 					{#snippet children({ props })}
@@ -179,7 +180,7 @@
 	</Tabs.Content>
 	<Tabs.Content value="email">
 		{#if otpSent}
-			<form method="POST" use:otpEnhance class="grid gap-2">
+			<form method="POST" {@attach fromAction(otpEnhance)} class="grid gap-2">
 				<Form.Field form={sf_otp} name="code">
 					<Form.Control>
 						{#snippet children({ props })}
@@ -197,7 +198,7 @@
 		{/if}
 	</Tabs.Content>
 	<Tabs.Content value="recovery">
-		<form method="POST" use:recoveryEnhance class="grid gap-2">
+		<form method="POST" {@attach fromAction(recoveryEnhance)} class="grid gap-2">
 			<Form.Field form={sf_recovery} name="code">
 				<Form.Control>
 					{#snippet children({ props })}

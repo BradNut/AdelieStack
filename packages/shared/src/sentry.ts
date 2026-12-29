@@ -1,4 +1,4 @@
-import type { Breadcrumb, ErrorEvent, Event, Options, QueryParams, RequestEventData, SpanJSON, TransactionEvent } from '@sentry/core';
+import type { Breadcrumb, ErrorEvent, Options, QueryParams, RequestEventData, StreamedSpanJSON } from '@sentry/core';
 import { isDevelopmentEnvironment } from './constants/environment';
 import { REDACTED, redactedQuery, redactedSpanName, redactedUrl, redactedUrlAttributes } from './url-redaction';
 
@@ -12,6 +12,12 @@ export function getDevOnlySentryOptions(environment: string | undefined) {
 }
 
 const REFERER_HEADER = 'referer';
+
+/** Streamed span attribute that repeats the name of the request, page load or navigation the span belongs to. */
+const SEGMENT_NAME_ATTRIBUTE = 'sentry.segment.name';
+
+/** Streamed span attribute that holds the request's `Referer`, as a list of values. */
+const REFERER_ATTRIBUTE = `http.request.header.${REFERER_HEADER}`;
 
 /** Breadcrumb `data` keys that hold a URL: `url` on fetch/xhr breadcrumbs, `from` and `to` on navigation ones. */
 const URL_BREADCRUMB_DATA_KEYS = ['url', 'from', 'to'] as const;
@@ -39,45 +45,40 @@ function redactedRequest(request: RequestEventData): RequestEventData {
   };
 }
 
-function withRedactedRequest<T extends Event>(event: T): T {
-  return event.request ? { ...event, request: redactedRequest(event.request) } : event;
-}
-
-/** A child span with its URL attributes redacted, and its name, which `@sentry/core` writes as `${method} ${url}`. */
-function redactedSpan(span: SpanJSON): SpanJSON {
+/** An error event with its request redacted, and its transaction name, which is the request's path when no route matched. */
+function redactedErrorEvent(event: ErrorEvent): ErrorEvent {
   return {
-    ...span,
-    ...(span.description !== undefined && { description: redactedSpanName(span.description) }),
-    data: redactedUrlAttributes(span.data),
+    ...event,
+    ...(event.request && { request: redactedRequest(event.request) }),
+    ...(event.transaction !== undefined && { transaction: redactedSpanName(event.transaction) }),
   };
 }
 
-/**
- * A transaction redacted like an error event, plus its name (a URL when no route matched), the URL attributes in its
- * root span (`contexts.trace.data`, which holds no name) and each child span's name and `data`, which development
- * tracing fills with `url.full` and friends.
- */
-function redactedTransaction(event: TransactionEvent): TransactionEvent {
-  const redacted = withRedactedRequest(event);
-  const trace = redacted.contexts?.trace;
-  return {
-    ...redacted,
-    ...(redacted.transaction !== undefined && { transaction: redactedSpanName(redacted.transaction) }),
-    ...(trace?.data && { contexts: { ...redacted.contexts, trace: { ...trace, data: redactedUrlAttributes(trace.data) } } }),
-    ...(redacted.spans && { spans: redacted.spans.map(redactedSpan) }),
-  };
+function redactedReferer(referer: unknown): unknown {
+  if (Array.isArray(referer)) return referer.map(redactedReferer);
+  return typeof referer === 'string' ? redactedUrl(referer) : referer;
+}
+
+/** A span with its name, its segment's name, its URL attributes and its `Referer` redacted. */
+function redactedSpan(span: StreamedSpanJSON): StreamedSpanJSON {
+  const attributes: StreamedSpanJSON['attributes'] = { ...redactedUrlAttributes(span.attributes) };
+  const segmentName = attributes[SEGMENT_NAME_ATTRIBUTE];
+  if (typeof segmentName === 'string') attributes[SEGMENT_NAME_ATTRIBUTE] = redactedSpanName(segmentName);
+  if (REFERER_ATTRIBUTE in attributes) attributes[REFERER_ATTRIBUTE] = redactedReferer(attributes[REFERER_ATTRIBUTE]);
+  return { ...span, name: redactedSpanName(span.name), attributes };
 }
 
 /**
- * Sentry hooks that keep a Token out of every event, breadcrumb and transaction: URLs go through {@link redactedUrl}
+ * Sentry hooks that keep a Token out of every error event, breadcrumb and trace span: URLs go through {@link redactedUrl}
  * and query values are replaced with {@link REDACTED}. `sendDefaultPii` being off does not strip URLs, so every
- * `Sentry.init` (API, web server, browser) spreads these in.
+ * `Sentry.init` (API, web server, browser) spreads these in. Spans are covered by `beforeSendSpan` because Sentry
+ * streams them one by one; it ignores `beforeSendTransaction` unless `traceLifecycle` is `static`.
  */
 export function getUrlRedactionSentryOptions() {
   return {
-    beforeSend: (event: ErrorEvent): ErrorEvent => withRedactedRequest(event),
+    beforeSend: (event: ErrorEvent): ErrorEvent => redactedErrorEvent(event),
     beforeBreadcrumb: (breadcrumb: Breadcrumb): Breadcrumb =>
       breadcrumb.data ? { ...breadcrumb, data: redactedUrlAttributes(breadcrumb.data, URL_BREADCRUMB_DATA_KEYS) } : breadcrumb,
-    beforeSendTransaction: (event: TransactionEvent): TransactionEvent => redactedTransaction(event),
-  } satisfies Pick<Options, 'beforeSend' | 'beforeBreadcrumb' | 'beforeSendTransaction'>;
+    beforeSendSpan: (span: StreamedSpanJSON): StreamedSpanJSON => redactedSpan(span),
+  } satisfies Pick<Options, 'beforeSend' | 'beforeBreadcrumb' | 'beforeSendSpan'>;
 }

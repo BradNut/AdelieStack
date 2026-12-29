@@ -12,6 +12,8 @@
     "moduleResolution": "bundler",
     "types": ["node", "$app/types"]
   },
+  // TypeScript 7 reads .svelte files only through a content mapper.
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "include": ["src", "test", "tests", "*"],
   "exclude": ["src/service-worker"]
   // `#lib/*` comes from the `imports` field in package.json (SvelteKit 3 no longer generates `$lib`).

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fromAction } from 'svelte/attachments';
 	import { defaults, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
 	import { z } from 'zod';
@@ -12,7 +13,7 @@
 	const { form, enhance } = sf;
 </script>
 
-<form method="POST" use:enhance>
+<form method="POST" {@attach fromAction(enhance)}>
 	<Form.Field form={sf} name="email">
 		<Form.Control>
 			{#snippet children({ props })}

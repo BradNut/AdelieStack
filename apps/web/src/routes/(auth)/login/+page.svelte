@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { AppRoute, AuthErrorCode, isLoginMethod, LoginMethod, SOCIAL_ERROR_PARAM, signinDto } from '@adelie/shared';
 	import { onMount } from 'svelte';
+	import { fromAction } from 'svelte/attachments';
 	import { defaults, setError, superForm } from 'sveltekit-superforms';
 	import { zod4, zod4Client } from 'sveltekit-superforms/adapters';
 	import { authClient } from '#lib/auth-client.ts';
@@ -90,7 +91,7 @@
 		<Card.Title class="text-2xl">Log into your account</Card.Title>
 	</Card.Header>
 	<Card.Content class="grid gap-4">
-		<form method="POST" use:loginEnhance>
+		<form method="POST" {@attach fromAction(loginEnhance)}>
 			<Form.Field form={sf_login} name="email">
 				<Form.Control>
 					{#snippet children({ props })}

@@ -15,7 +15,7 @@ services:
       - postgres_data:/var/lib/postgresql
 
   valkey:
-    image: valkey/valkey:8.1.12
+    image: valkey/valkey:8.1.13
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -33,7 +33,7 @@ services:
     command: server -s3=true -s3.config=/etc/seaweedfs/s3-config.json -filer=true -dir=/data
 
   mailpit:
-    image: axllent/mailpit:v1.33.1
+    image: axllent/mailpit:v1.35.1
     volumes:
       - mailpit_data:/data
     ports:
@@ -46,7 +46,7 @@ services:
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
 
   spotlight:
-    image: ghcr.io/getsentry/spotlight:4.12.1
+    image: ghcr.io/getsentry/spotlight:4.12.2
     ports:
       - "127.0.0.1:8969:8969"
 
@@ -60,7 +60,7 @@ services:
       - "127.0.0.1:4317:4317" # OTLP gRPC receiver
 
   clamav:
-    image: clamav/clamav:1.5.4
+    image: clamav/clamav:1.5.5
     ports:
       - "127.0.0.1:3310:3310"
     volumes:
