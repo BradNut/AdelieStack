@@ -112,7 +112,9 @@ A ban is lifted through the admin endpoint.
 
    Each attempt writes one entry: `useSend email sent`, or `useSend email failed` with `attempt` and `error`
    (`code: message`, any address shown as `[email]`). `template` names the email.
-   Three failures in a row mean the send was given up on. No entry at all means nothing tried to send.
+   The send was given up on after three failures in a row, or after one refusal with a 4xx `status`
+   other than 408 or 429 (a bad key, sender or address, which a retry would not fix). No entry at all
+   means nothing tried to send.
    - `users.email` holds only the account's current address, so during an email change look up whichever
      address the account has now. Confirmation for a new address missing: look up the old address and find
      `EmailChangeRequestEmail`. Notice to the old address missing: look up the new address and find
