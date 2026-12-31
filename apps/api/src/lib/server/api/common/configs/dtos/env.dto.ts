@@ -40,7 +40,7 @@ const baseEnvsDto = z.object({
   // useSend, read only with MAILER_TRANSPORT=unsend, which requires the key and the sender.
   USESEND_API_KEY: z.preprocess(emptyAsUndefined, z.string().optional()),
   MAIL_FROM: z.preprocess(emptyAsUndefined, z.string().optional()),
-  // The server's address only: the library appends /api/v1 itself. Unset uses https://app.usesend.com.
+  // The server's address only: the mailer appends /api/v1/emails. Unset uses https://app.usesend.com.
   USESEND_BASE_URL: z.preprocess(emptyAsUndefined, z.string().optional()),
   VALKEY_URL: z.string(),
   // Background jobs: register BullMQ queues/workers on startup. Disable in tests/CI

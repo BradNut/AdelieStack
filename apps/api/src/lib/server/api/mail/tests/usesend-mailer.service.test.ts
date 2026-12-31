@@ -1,3 +1,4 @@
+import { StatusCodes } from '@adelie/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigService } from '#lib/server/api/common/configs/config.service';
 import type { LoggerService } from '#lib/server/api/common/services/logger.service';
@@ -6,24 +7,10 @@ import { UseSendMailerService } from '#lib/server/api/mail/usesend-mailer.servic
 import { createConfigServiceMock } from '../../../../../test/mocks/config.mock';
 import { createLoggerServiceMock } from '../../../../../test/mocks/logger.mock';
 
-const fake = vi.hoisted(() => ({ send: vi.fn(), construct: vi.fn() }));
-
-vi.mock('usesend-js', () => ({
-  UseSend: class {
-    emails = { send: fake.send };
-    constructor(key: string, url?: string) {
-      fake.construct(key, url);
-    }
-  },
-}));
-
-const SENT = { data: { emailId: 'email-1' }, error: null };
-/** What `emails.send()` resolves to when the API refuses: useSend's standard body, nested as the library passes it on. */
-const REFUSED = { data: null, error: { error: { code: 'FORBIDDEN', message: 'Invalid API token' } } };
-
 const BODY_HTML = '<p>secret-html-body</p>';
 const BODY_TEXT = 'secret-text-body';
 const API_KEY = 'us_secret_key';
+const HOSTED_SEND_URL = 'https://app.usesend.com/api/v1/emails';
 class WelcomeEmail implements EmailTemplate {
   subject = () => 'Welcome';
   html = () => BODY_HTML;
@@ -33,6 +20,15 @@ const template = new WelcomeEmail();
 const A = { email: 'a@example.com', userId: 'user-a' };
 const B = { email: 'b@example.com', userId: 'user-b' };
 const C = { email: 'c@example.com', userId: 'user-c' };
+
+const json = (status: number, body: unknown, statusText = '') => new Response(JSON.stringify(body), { status, statusText });
+const sent = () => json(StatusCodes.OK, { emailId: 'email-1' });
+/** useSend's standard refusal body. */
+const refused = (status: number, code: string, message: string) => json(status, { error: { code, message } });
+const serverError = () => refused(StatusCodes.INTERNAL_SERVER_ERROR, 'INTERNAL_SERVER_ERROR', 'boom');
+const forbidden = () => refused(StatusCodes.FORBIDDEN, 'FORBIDDEN', 'Invalid API token');
+
+const fetchMock = vi.fn<typeof fetch>();
 
 function buildService(envs: Parameters<typeof createConfigServiceMock>[0] = {}) {
   const logger = createLoggerServiceMock();
@@ -51,16 +47,54 @@ async function settle(send: Promise<void>) {
   return settled;
 }
 
-const idempotencyKeys = () => fake.send.mock.calls.map(([, options]) => options.idempotencyKey as string);
+const requests = () => fetchMock.mock.calls.map(([url, init]) => ({ url, init: init as RequestInit }));
+const bodies = () => requests().map(({ init }) => JSON.parse(String(init.body)));
+const headersOf = (index: number) => new Headers(requests()[index].init.headers);
+const idempotencyKeys = () => requests().map((_request, index) => headersOf(index).get('Idempotency-Key'));
 
 beforeEach(() => {
-  vi.useFakeTimers();
-  fake.send.mockReset().mockResolvedValue(SENT);
-  fake.construct.mockReset();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+  fetchMock.mockReset().mockImplementation(async () => sent());
+  vi.stubGlobal('fetch', fetchMock);
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('UseSendMailerService request', () => {
+  it('posts to the base url plus /api/v1/emails as JSON, with the key and an idempotency key', async () => {
+    const { service } = buildService({ USESEND_BASE_URL: 'https://mail.example.com' });
+
+    await service.send({ to: A, template });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [{ url, init }] = requests();
+    expect(url).toBe('https://mail.example.com/api/v1/emails');
+    expect(init.method).toBe('POST');
+    expect(headersOf(0).get('Authorization')).toBe(`Bearer ${API_KEY}`);
+    expect(headersOf(0).get('Content-Type')).toBe('application/json');
+    expect(headersOf(0).get('Idempotency-Key')).toBeTruthy();
+  });
+
+  it('posts to the hosted useSend server when the base url is unset', async () => {
+    const { service } = buildService({ USESEND_BASE_URL: undefined });
+
+    await service.send({ to: A, template });
+
+    expect(requests()[0].url).toBe(HOSTED_SEND_URL);
+  });
+
+  it('ignores USESEND_BASE_URL in process.env: only the validated config picks the server', async () => {
+    vi.stubEnv('USESEND_BASE_URL', 'https://elsewhere.example.com');
+    const { service } = buildService({ USESEND_BASE_URL: undefined });
+
+    await service.send({ to: A, template });
+
+    expect(requests()[0].url).toBe(HOSTED_SEND_URL);
+    vi.unstubAllEnvs();
+  });
 });
 
 describe('UseSendMailerService sending', () => {
@@ -69,7 +103,7 @@ describe('UseSendMailerService sending', () => {
 
     await service.send({ to: [A, B], template });
 
-    expect(fake.send.mock.calls.map(([payload]) => payload)).toEqual([
+    expect(bodies()).toEqual([
       { from: 'noreply@example.com', to: 'a@example.com', subject: 'Welcome', html: BODY_HTML, text: BODY_TEXT },
       { from: 'noreply@example.com', to: 'b@example.com', subject: 'Welcome', html: BODY_HTML, text: BODY_TEXT },
     ]);
@@ -80,145 +114,128 @@ describe('UseSendMailerService sending', () => {
 
     await service.send({ to: A, template });
 
-    expect(fake.send).toHaveBeenCalledTimes(1);
-    expect(fake.send.mock.calls[0][0].to).toBe('a@example.com');
+    expect(bodies().map(({ to }) => to)).toEqual(['a@example.com']);
   });
 
   it('still tries the later recipients after one exhausts its attempts, then re-throws', async () => {
-    const failure = new Error('fetch failed');
-    fake.send.mockImplementation(async ({ to }) => {
-      if (to === 'a@example.com') throw failure;
-      return SENT;
+    const failure = new TypeError('fetch failed');
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (JSON.parse(String(init?.body)).to === A.email) throw failure;
+      return sent();
     });
     const { service } = buildService();
 
     const { rejected } = await settle(service.send({ to: [A, B, C], template }));
 
-    expect(fake.send.mock.calls.map(([payload]) => payload.to)).toEqual([
-      'a@example.com',
-      'a@example.com',
-      'a@example.com',
-      'b@example.com',
-      'c@example.com',
-    ]);
+    expect(bodies().map(({ to }) => to)).toEqual(['a@example.com', 'a@example.com', 'a@example.com', 'b@example.com', 'c@example.com']);
     expect(rejected).toBe(failure);
   });
 
   it('re-throws the first failure when several recipients fail', async () => {
-    fake.send.mockImplementation(async ({ to }) => {
-      throw new Error(`failed for ${to}`);
+    fetchMock.mockImplementation(async (_url, init) => {
+      throw new TypeError(`failed for ${JSON.parse(String(init?.body)).to}`);
     });
     const { service } = buildService();
 
     const { rejected } = await settle(service.send({ to: [A, B], template }));
 
-    expect(fake.send).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    // The address in the message is the test's own: the service masks only what it logs and what it raises itself.
     expect((rejected as Error).message).toBe('failed for a@example.com');
   });
 
-  it('makes no call and warns for an empty recipient list', async () => {
+  it('makes no request and warns for an empty recipient list', async () => {
     const { service, logger } = buildService();
 
     await service.send({ to: [], template });
 
-    expect(fake.send).not.toHaveBeenCalled();
-    expect(fake.construct).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(logger.log.warn).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('UseSendMailerService client', () => {
-  it('creates the client on first send, not before, and only once', async () => {
-    const { service } = buildService({ USESEND_BASE_URL: 'https://mail.example.com' });
-    expect(fake.construct).not.toHaveBeenCalled();
-
-    await service.send({ to: A, template });
-    await service.send({ to: B, template });
-
-    expect(fake.construct).toHaveBeenCalledTimes(1);
-    expect(fake.construct).toHaveBeenCalledWith(API_KEY, 'https://mail.example.com');
-  });
-
-  it('hands the client the hosted useSend address when the base url is unset', async () => {
-    const { service } = buildService();
-
-    await service.send({ to: A, template });
-
-    expect(fake.construct).toHaveBeenCalledWith(API_KEY, 'https://app.usesend.com');
-  });
-});
-
 describe('UseSendMailerService retries', () => {
-  it('retries a send that resolves with an error twice, then resolves', async () => {
-    fake.send.mockResolvedValueOnce(REFUSED).mockResolvedValueOnce(REFUSED);
+  it.each([
+    ['a server error', serverError],
+    ['rate limiting', () => refused(StatusCodes.TOO_MANY_REQUESTS, 'RATE_LIMITED', 'slow down')],
+    ['a request timeout', () => refused(StatusCodes.REQUEST_TIMEOUT, 'TIMEOUT', 'too slow')],
+    ['a non-JSON gateway error', () => new Response('<html>oops</html>', { status: StatusCodes.BAD_GATEWAY, statusText: 'Bad Gateway' })],
+  ])('retries %s twice, then resolves', async (_name, failure) => {
+    fetchMock.mockImplementationOnce(async () => failure()).mockImplementationOnce(async () => failure());
     const { service } = buildService();
 
     const { rejected } = await settle(service.send({ to: A, template }));
 
     expect(rejected).toBeUndefined();
-    expect(fake.send).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('retries a send that throws twice, then resolves', async () => {
-    fake.send.mockRejectedValueOnce(new Error('fetch failed')).mockRejectedValueOnce(new Error('fetch failed'));
+  it('retries a request that fails twice, then resolves', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed')).mockRejectedValueOnce(new TypeError('fetch failed'));
     const { service } = buildService();
 
     const { rejected } = await settle(service.send({ to: A, template }));
 
     expect(rejected).toBeUndefined();
-    expect(fake.send).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('treats a flat error as a failure too', async () => {
-    fake.send.mockResolvedValueOnce({ data: null, error: { code: 'INTERNAL_SERVER_ERROR', message: 'Bad Gateway' } });
+  it.each([
+    ['a refused key', StatusCodes.UNAUTHORIZED],
+    ['a forbidden sender', StatusCodes.FORBIDDEN],
+    ['an invalid email', StatusCodes.BAD_REQUEST],
+    ['an unprocessable email', StatusCodes.UNPROCESSABLE_ENTITY],
+  ])('does not retry %s: it fails after one request', async (_name, status) => {
+    fetchMock.mockImplementation(async () => refused(status, 'REFUSED', 'no'));
     const { service } = buildService();
 
-    await settle(service.send({ to: A, template }));
+    const { rejected } = await settle(service.send({ to: A, template }));
 
-    expect(fake.send).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((rejected as Error).message).toBe('REFUSED: no');
   });
 
-  it('rejects after exactly 3 calls when every send resolves with an error', async () => {
-    fake.send.mockResolvedValue(REFUSED);
+  it('rejects after exactly 3 requests when every attempt is a server error', async () => {
+    fetchMock.mockImplementation(async () => serverError());
     const { service } = buildService();
 
     const { rejected } = await settle(service.send({ to: A, template }));
 
     expect(rejected).toBeInstanceOf(Error);
-    expect((rejected as Error).message).toContain('FORBIDDEN');
-    expect(fake.send).toHaveBeenCalledTimes(3);
+    expect((rejected as Error).message).toBe('INTERNAL_SERVER_ERROR: boom');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('re-throws the last thrown error after exactly 3 calls', async () => {
-    const last = new Error('fetch failed: third');
-    fake.send.mockRejectedValueOnce(new Error('first')).mockRejectedValueOnce(new Error('second')).mockRejectedValueOnce(last);
+  it('re-throws the last failed request after exactly 3 attempts', async () => {
+    const last = new TypeError('fetch failed: third');
+    fetchMock.mockRejectedValueOnce(new TypeError('first')).mockRejectedValueOnce(new TypeError('second')).mockRejectedValueOnce(last);
     const { service } = buildService();
 
     const { rejected } = await settle(service.send({ to: A, template }));
 
     expect(rejected).toBe(last);
-    expect(fake.send).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('backs off 250 ms, then 500 ms', async () => {
-    fake.send.mockResolvedValueOnce(REFUSED).mockResolvedValueOnce(REFUSED);
+    fetchMock.mockImplementationOnce(async () => serverError()).mockImplementationOnce(async () => serverError());
     const { service } = buildService();
 
     const sending = service.send({ to: A, template });
 
     await vi.advanceTimersByTimeAsync(249);
-    expect(fake.send).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(fake.send).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(499);
-    expect(fake.send).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
-    expect(fake.send).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     await sending;
   });
 
   it('does not wait after the last failure', async () => {
-    fake.send.mockResolvedValue(REFUSED);
+    fetchMock.mockImplementation(async () => serverError());
     const { service } = buildService();
     const startedAt = Date.now();
 
@@ -227,11 +244,21 @@ describe('UseSendMailerService retries', () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(Date.now() - startedAt).toBe(750);
   });
+
+  it('does not wait at all after a refusal it does not retry', async () => {
+    fetchMock.mockImplementation(async () => forbidden());
+    const { service } = buildService();
+    const startedAt = Date.now();
+
+    await settle(service.send({ to: A, template }));
+
+    expect(Date.now() - startedAt).toBe(0);
+  });
 });
 
 describe('UseSendMailerService idempotency keys', () => {
   it('uses the same key on every attempt for one message', async () => {
-    fake.send.mockResolvedValueOnce(REFUSED).mockRejectedValueOnce(new Error('fetch failed'));
+    fetchMock.mockImplementationOnce(async () => serverError()).mockRejectedValueOnce(new TypeError('fetch failed'));
     const { service } = buildService();
 
     await settle(service.send({ to: A, template }));
@@ -268,23 +295,23 @@ describe('UseSendMailerService logs', () => {
   const entries = (logger: ReturnType<typeof createLoggerServiceMock>) =>
     [...logger.log.info.mock.calls, ...logger.log.warn.mock.calls, ...logger.log.error.mock.calls].map(([fields]) => fields);
 
-  it('writes one entry per attempt with the user, template, attempt and error code', async () => {
-    fake.send.mockResolvedValueOnce(REFUSED).mockRejectedValueOnce(new Error('fetch failed'));
+  it('writes one entry per attempt with the user, template, attempt, and the status and error of a refusal', async () => {
+    fetchMock.mockImplementationOnce(async () => serverError()).mockRejectedValueOnce(new TypeError('fetch failed'));
     const { service, logger } = buildService();
 
     await settle(service.send({ to: A, template }));
 
     expect(logger.log.warn.mock.calls.map(([fields]) => fields)).toEqual([
-      { userId: 'user-a', template: 'WelcomeEmail', attempt: 1, error: 'FORBIDDEN: Invalid API token' },
+      { userId: 'user-a', template: 'WelcomeEmail', attempt: 1, status: 500, error: 'INTERNAL_SERVER_ERROR: boom' },
       { userId: 'user-a', template: 'WelcomeEmail', attempt: 2, error: 'fetch failed' },
     ]);
     expect(logger.log.info.mock.calls.map(([fields]) => fields)).toEqual([{ userId: 'user-a', template: 'WelcomeEmail', attempt: 3 }]);
   });
 
   it('gives each recipient their own user ID', async () => {
-    fake.send.mockImplementation(async ({ to }) => {
-      if (to === A.email) throw new Error('fetch failed');
-      return SENT;
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (JSON.parse(String(init?.body)).to === A.email) throw new TypeError('fetch failed');
+      return sent();
     });
     const { service, logger } = buildService();
 
@@ -300,14 +327,14 @@ describe('UseSendMailerService logs', () => {
     await service.send({ to: { email: 'invitee@example.com', userId: null }, template });
 
     expect(logger.log.info.mock.calls[0][0]).toEqual({ userId: null, template: 'WelcomeEmail', attempt: 1 });
-    expect(fake.send.mock.calls[0][0].to).toBe('invitee@example.com');
+    expect(bodies()[0].to).toBe('invitee@example.com');
   });
 
   it('never logs the address of a send that succeeds or fails, even when the error quotes it', async () => {
     const canary = { email: 'Leak.Canary@example.test', userId: 'user-canary' };
-    fake.send
-      .mockResolvedValueOnce({ data: null, error: { error: { code: 'VALIDATION', message: `Refused ${canary.email}` } } })
-      .mockRejectedValueOnce(new Error(`Timed out for ${canary.email}`));
+    fetchMock
+      .mockImplementationOnce(async () => refused(StatusCodes.INTERNAL_SERVER_ERROR, 'VALIDATION', `Refused ${canary.email}`))
+      .mockRejectedValueOnce(new TypeError(`Timed out for ${canary.email}`));
     const { service, logger } = buildService();
 
     await settle(service.send({ to: canary, template }));
@@ -321,10 +348,10 @@ describe('UseSendMailerService logs', () => {
     ['a flat error', { code: 'INTERNAL_SERVER_ERROR', message: 'Bad Gateway' }, 'INTERNAL_SERVER_ERROR: Bad Gateway'],
     ['a nested message without a code', { error: { message: 'nope' } }, 'nope'],
     ['a message without a code', { message: 'nope' }, 'nope'],
-    ['a bare string', 'Rate limited', 'Rate limited'],
-    ['an unreadable shape', { status: 500 }, 'unknown useSend error'],
-  ])('reads %s', async (_name, error, expected) => {
-    fake.send.mockResolvedValueOnce({ data: null, error });
+    ['a bare string', { error: 'Rate limited' }, 'Rate limited'],
+    ['an unreadable shape, by its status text', { status: 500 }, 'Server Trouble'],
+  ])('reads %s', async (_name, body, expected) => {
+    fetchMock.mockImplementationOnce(async () => json(StatusCodes.INTERNAL_SERVER_ERROR, body, 'Server Trouble'));
     const { service, logger } = buildService();
 
     await settle(service.send({ to: A, template }));
@@ -332,8 +359,19 @@ describe('UseSendMailerService logs', () => {
     expect(logger.log.warn.mock.calls[0][0].error).toBe(expected);
   });
 
+  it('reads a non-JSON body by its status text, and falls back when there is none', async () => {
+    fetchMock
+      .mockImplementationOnce(async () => new Response('<html>oops</html>', { status: StatusCodes.BAD_GATEWAY, statusText: 'Bad Gateway' }))
+      .mockImplementationOnce(async () => new Response(null, { status: StatusCodes.SERVICE_UNAVAILABLE }));
+    const { service, logger } = buildService();
+
+    await settle(service.send({ to: A, template }));
+
+    expect(logger.log.warn.mock.calls.map(([fields]) => fields.error)).toEqual(['Bad Gateway', 'unknown useSend error']);
+  });
+
   describe('error text that quotes an address', () => {
-    const refusedWith = (message: string) => ({ data: null, error: { error: { code: 'VALIDATION', message } } });
+    const refusedWith = (message: string) => refused(StatusCodes.UNPROCESSABLE_ENTITY, 'VALIDATION', message);
     const warned = (logger: ReturnType<typeof createLoggerServiceMock>) => logger.log.warn.mock.calls[0][0].error;
 
     it.each([
@@ -345,7 +383,7 @@ describe('UseSendMailerService logs', () => {
       ['with an apostrophe', "Bounced o'brien@example.com", 'VALIDATION: Bounced [email]'],
       ['among others', 'a@example.com and other@corp.example.org', 'VALIDATION: [email] and [email]'],
     ])('masks it %s in the log entry', async (_name, message, expected) => {
-      fake.send.mockResolvedValueOnce(refusedWith(message));
+      fetchMock.mockImplementationOnce(async () => refusedWith(message));
       const { service, logger } = buildService();
 
       await settle(service.send({ to: A, template }));
@@ -353,8 +391,8 @@ describe('UseSendMailerService logs', () => {
       expect(warned(logger)).toBe(expected);
     });
 
-    it('masks an address in an error the library throws', async () => {
-      fake.send.mockRejectedValueOnce(new Error('connect failed for a@example.com'));
+    it('masks an address in a failed request', async () => {
+      fetchMock.mockRejectedValueOnce(new TypeError('connect failed for a@example.com'));
       const { service, logger } = buildService();
 
       await settle(service.send({ to: A, template }));
@@ -363,7 +401,7 @@ describe('UseSendMailerService logs', () => {
     });
 
     it('masks a thrown value that is not an Error', async () => {
-      fake.send.mockRejectedValueOnce('refused a@example.com');
+      fetchMock.mockRejectedValueOnce('refused a@example.com');
       const { service, logger } = buildService();
 
       await settle(service.send({ to: A, template }));
@@ -372,7 +410,7 @@ describe('UseSendMailerService logs', () => {
     });
 
     it('leaves text with no address alone', async () => {
-      fake.send.mockResolvedValueOnce(REFUSED);
+      fetchMock.mockImplementationOnce(async () => forbidden());
       const { service, logger } = buildService();
 
       await settle(service.send({ to: A, template }));
@@ -380,8 +418,8 @@ describe('UseSendMailerService logs', () => {
       expect(warned(logger)).toBe('FORBIDDEN: Invalid API token');
     });
 
-    it('masks the error handed to the caller when every attempt is refused', async () => {
-      fake.send.mockResolvedValue(refusedWith('Cannot send to a@example.com'));
+    it('masks the error handed to the caller for a refusal', async () => {
+      fetchMock.mockImplementation(async () => refusedWith('Cannot send to a@example.com'));
       const { service } = buildService();
 
       const { rejected } = await settle(service.send({ to: A, template }));
@@ -391,7 +429,7 @@ describe('UseSendMailerService logs', () => {
   });
 
   it('never logs the email body or the API key', async () => {
-    fake.send.mockResolvedValueOnce(REFUSED);
+    fetchMock.mockImplementationOnce(async () => serverError());
     const { service, logger } = buildService();
 
     await settle(service.send({ to: A, template }));

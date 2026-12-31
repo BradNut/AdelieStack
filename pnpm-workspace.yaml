@@ -23,15 +23,3 @@ overrides:
   "minimatch@>=7 <11.0.1": ">=11.0.1"
   # drizzle-kit's @esbuild-kit/core-utils pulls esbuild 0.18 (GHSA-67mh-4wv8-2f99).
   "esbuild@<0.25.0": ">=0.25.0 <0.26"
-
-# Advisories with no patched release inside the dependent's range, each unreachable from this app.
-auditConfig:
-  ignoreGhsas:
-    # domutils 3.2.2 via usesend-js > @react-email/render > html-to-text > htmlparser2 8 (needs ^3; the fix is 4.1.0).
-    # usesend-js renders only `react` payloads and UseSendMailerService always sends `html`/`text`. Remove: #358.
-    - GHSA-42h4-gpjh-8xhf
-    - GHSA-67qx-9g9r-35qr
-    - GHSA-qx47-vpjg-465w
-    - GHSA-f3vc-4w2g-4762
-    - GHSA-5pwf-qwq7-cwxj
-    - GHSA-pvqx-4ghw-x6gp
