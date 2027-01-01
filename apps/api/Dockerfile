@@ -4,7 +4,7 @@
 # stays cached across dependency and app-source changes.
 FROM node:24.24.0-alpine AS base
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10.34.10 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.11 --activate
 
 # Manifests only, so `pnpm install` layers are cached until a package.json or
 # the lockfile changes.
