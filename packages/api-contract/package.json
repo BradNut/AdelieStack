@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "hono": "^5.0.5"
+    "hono": "^5.0.8"
   },
   "exports": {
     ".": "./src/index.ts"
