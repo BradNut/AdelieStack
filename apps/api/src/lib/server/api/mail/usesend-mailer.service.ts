@@ -1,5 +1,5 @@
+import { StatusCodes } from '@adelie/shared';
 import { inject, injectable } from '@needle-di/core';
-import { UseSend } from 'usesend-js';
 import { ConfigService } from '#lib/server/api/common/configs/config.service';
 import { LoggerService } from '#lib/server/api/common/services/logger.service';
 import { publicId } from '#lib/server/api/common/utils/crypto';
@@ -15,37 +15,70 @@ const MASKED_EMAIL = '[email]';
  * a miss writes an address to the logs. The lengths are the limits of an address, and keep matching linear on long text.
  */
 const EMAIL_SHAPED = /[^\s<>()[\]",;:@]{1,64}(?:@|%40)[^\s<>()[\]",;:@/=?&#']{1,255}/g;
-/**
- * Always passed to the client. Left to itself the library reads `USESEND_BASE_URL` from `process.env` at import and
- * keeps an empty string as its address, so every send would go to the relative `/api/v1`.
- */
+/** The hosted useSend server, used when `USESEND_BASE_URL` is unset. */
 const USESEND_DEFAULT_BASE_URL = 'https://app.usesend.com';
+/** useSend's send-email endpoint, below the server's address. */
+const USESEND_SEND_PATH = '/api/v1/emails';
+/** Statuses worth another attempt: the request may succeed later. Any other refusal fails at once. */
+const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([StatusCodes.REQUEST_TIMEOUT, StatusCodes.TOO_MANY_REQUESTS]);
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Provider error text can quote the recipient, so it is masked before it is logged or put in an error raised here. */
 const maskEmails = (text: string) => text.replace(EMAIL_SHAPED, MASKED_EMAIL);
 
+/** The body of one send: useSend's `POST /api/v1/emails`. */
+interface UseSendEmail {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/** A response useSend refused. `retryable` is false for a refusal that would be refused again (bad key, bad sender, ...). */
+class UseSendRefusedError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'UseSendRefusedError';
+  }
+}
+
+const isRetryableStatus = (status: number) => status >= StatusCodes.INTERNAL_SERVER_ERROR || RETRYABLE_STATUSES.has(status);
+
 /**
- * `code: message` from the `error` that `emails.send()` resolves with. Its type says `{ code, message }`, but the
- * library passes useSend's standard error body on whole, as `{ error: { code, message } }`, and a non-standard body's
- * `error` as is, which can be a bare string.
+ * `code: message` from a refusal's body. useSend's standard body is `{ error: { code, message } }`; a proxy or another
+ * server in front of it can answer `{ code, message }`, `{ error: '...' }` or something that is not JSON at all.
  */
-function describeReturnedError(returned: unknown): string {
-  const error = isRecord(returned) && 'error' in returned ? returned.error : returned;
-  if (typeof error === 'string') return error;
-  if (!isRecord(error)) return UNKNOWN_SEND_ERROR;
-  return [error.code, error.message].filter((part) => typeof part === 'string').join(': ') || UNKNOWN_SEND_ERROR;
+function describeRefusal(body: unknown, statusText: string): string {
+  const error = isRecord(body) && 'error' in body ? body.error : body;
+  if (typeof error === 'string' && error) return error;
+  if (isRecord(error)) {
+    const described = [error.code, error.message].filter((part) => typeof part === 'string').join(': ');
+    if (described) return described;
+  }
+  return statusText || UNKNOWN_SEND_ERROR;
+}
+
+/** The response body as JSON, or `undefined` when it is empty or not JSON. */
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * Sends through useSend, one email per recipient. The env schema requires the key and sender whenever this transport
- * is selected; the client opens on first send, so another transport never reads them.
+ * Sends through useSend's HTTP API, one email per recipient. The env schema requires the key and sender whenever this
+ * transport is selected; they are read on send, so another transport never reads them.
  */
 @injectable()
 export class UseSendMailerService implements Mailer {
-  private client?: UseSend;
-
   constructor(
     private readonly configService = inject(ConfigService),
     private readonly logger = inject(LoggerService),
@@ -72,30 +105,48 @@ export class UseSendMailerService implements Mailer {
     if (failures.length > 0) throw failures[0];
   }
 
-  /** Every failure is retried: the library hides the HTTP status. The key stops a retry from sending a second copy. */
-  private async sendWithRetry(
-    payload: Parameters<UseSend['emails']['send']>[0] & { to: string },
-    logFields: { userId: string | null; template: string },
-  ) {
+  /**
+   * Retries a failed request, a timeout, rate limiting and server errors; any other refusal fails at once, since it
+   * would be refused again. The idempotency key stops a retry from sending a second copy.
+   */
+  private async sendWithRetry(email: UseSendEmail, logFields: { userId: string | null; template: string }) {
     const idempotencyKey = publicId();
     for (let attempt = 1; ; attempt++) {
       try {
-        const { error } = await this.getClient().emails.send(payload, { idempotencyKey });
-        // A refused send resolves rather than throws.
-        if (error !== null) throw new Error(maskEmails(describeReturnedError(error)));
+        await this.post(email, idempotencyKey);
         this.logger.log.info({ ...logFields, attempt }, 'useSend email sent');
         return;
       } catch (err) {
-        this.logger.log.warn({ ...logFields, attempt, error: maskEmails(err instanceof Error ? err.message : String(err)) }, 'useSend email failed');
-        if (attempt === MAX_SEND_ATTEMPTS) throw err;
+        const status = err instanceof UseSendRefusedError ? { status: err.status } : {};
+        this.logger.log.warn(
+          { ...logFields, attempt, ...status, error: maskEmails(err instanceof Error ? err.message : String(err)) },
+          'useSend email failed',
+        );
+        const retryable = !(err instanceof UseSendRefusedError) || err.retryable;
+        if (!retryable || attempt === MAX_SEND_ATTEMPTS) throw err;
         await wait(BASE_RETRY_DELAY_MS * 2 ** (attempt - 1));
       }
     }
   }
 
-  private getClient() {
+  /** One `POST /api/v1/emails`. Resolves when useSend accepts the email; rejects with the refusal, or when the request fails. */
+  private async post(email: UseSendEmail, idempotencyKey: string): Promise<void> {
     const { USESEND_API_KEY, USESEND_BASE_URL } = this.configService.envs;
-    this.client ??= new UseSend(USESEND_API_KEY, USESEND_BASE_URL ?? USESEND_DEFAULT_BASE_URL);
-    return this.client;
+    const response = await fetch(`${USESEND_BASE_URL ?? USESEND_DEFAULT_BASE_URL}${USESEND_SEND_PATH}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${USESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify(email),
+    });
+    if (response.ok) {
+      // The created email's id is not needed; drain the body so the connection can be reused.
+      await response.body?.cancel();
+      return;
+    }
+    const message = maskEmails(describeRefusal(await readJson(response), response.statusText));
+    throw new UseSendRefusedError(message, response.status, isRetryableStatus(response.status));
   }
 }

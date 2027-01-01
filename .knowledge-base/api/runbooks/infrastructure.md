@@ -100,20 +100,22 @@ printf 'nPING\n' | nc -w 2 "$CLAMAV_HOST" "$CLAMAV_PORT"
 ## Email — useSend in production, Mailpit locally
 
 `MAILER_TRANSPORT` picks the transport. `mailpit` (the default) posts to the Mailpit inbox in the
-local stack. `unsend` sends through useSend (formerly Unsend) with `usesend-js`, in
+local stack. `unsend` sends through useSend (formerly Unsend) by calling its HTTP API directly
+(`POST {USESEND_BASE_URL}/api/v1/emails`, no SDK), in
 `apps/api/src/lib/server/api/mail/usesend-mailer.service.ts`. Its variables are in
 [Environment Configuration](./environment-config.md#email).
 
 - **One email per recipient**, with a plain-text part alongside the HTML. Both transports send it.
-- **Failures**: `emails.send()` resolves with an `error` when the API refuses a send and throws when
-  the request itself fails; both count as failures. Every failure is retried, up to 3 attempts, after
-  250 ms and then 500 ms. A recipient that exhausts its attempts does not stop the others; once all
-  have been tried, the first failure is re-thrown to the caller. What the caller does with it is in the
-  [IAM runbook](../services/iam/runbook.md).
+- **Failures**: a request that fails, a timeout (408), rate limiting (429) and a server error (5xx) are
+  retried, up to 3 attempts, after 250 ms and then 500 ms. Any other refusal (a bad key, a sender on an
+  unverified domain, an invalid email) fails at once, since it would be refused again. A recipient that
+  fails does not stop the others; once all have been tried, the first failure is re-thrown to the caller.
+  What the caller does with it is in the [IAM runbook](../services/iam/runbook.md).
 - **No duplicates on retry**: every attempt for one message and recipient carries the same
   `Idempotency-Key`.
 - **Logs**: one entry per attempt, `useSend email sent` (info) or `useSend email failed` (warn), with
-  `userId`, `template`, `attempt` and, on failure, `error` (`code: message`). `userId` is `null` for a
+  `userId`, `template`, `attempt` and, on failure, `error` (`code: message`), plus the HTTP `status` when
+  useSend answered. `userId` is `null` for a
   recipient with no account. Never the recipient's address, the email body or the API key: anything shaped
   like an address in `error` reads `[email]`, and so does the error handed to the caller for a refused send.
   To trace a recipient, see the [IAM runbook](../services/iam/runbook.md).
